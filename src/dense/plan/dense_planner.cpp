@@ -505,7 +505,7 @@ HardwareEnvelope make_preset_card(std::string_view slug) {
 
 void validate_xq_kv_options(const model::DenseModelSpec& m,
                             const PlanOptions& opts,
-                            bool is_tp,
+                            bool /*is_tp*/,
                             std::string_view context_label) {
   if (opts.kv_xq_bits == 0) return;
   if (opts.kv_xq_bits != 2 && opts.kv_xq_bits != 3 && opts.kv_xq_bits != 4) {
@@ -516,16 +516,23 @@ void validate_xq_kv_options(const model::DenseModelSpec& m,
     vx::fail("{}: --kv-mode xq{} is currently supported on GGUF models only",
              context_label, opts.kv_xq_bits);
   }
-  if (is_tp || opts.tp_world > 1 || opts.parallel_pref == ParallelPref::TensorParallel) {
-    vx::fail("{}: --kv-mode xq{} is currently supported on single-GPU / PP models only (TP not supported)",
-             context_label, opts.kv_xq_bits);
-  }
   for (int l = 0; l < m.n_layer; ++l) {
-    if (m.layers[static_cast<size_t>(l)].head_dim != 128) {
-      vx::fail("{}: --kv-mode xq{} requires head_dim == 128 across all layers (layer {} has {})",
-               context_label, opts.kv_xq_bits, l, m.layers[static_cast<size_t>(l)].head_dim);
+    const int hd = m.layers[static_cast<size_t>(l)].head_dim;
+    if (hd != 128 && hd != 256 && hd != 512) {
+      vx::fail("{}: --kv-mode xq{} requires head_dim in {{128, 256, 512}} across all layers (layer {} has {})",
+               context_label, opts.kv_xq_bits, l, hd);
     }
   }
+}
+
+uint64_t effective_head_and_norms_bytes(const model::DenseModelSpec& m,
+                                        int active_tp,
+                                        bool tp_keep_full_head_on_rank0) {
+  const uint64_t eff_head =
+      (active_tp > 1 && !tp_keep_full_head_on_rank0)
+          ? ((m.bytes_head + static_cast<uint64_t>(active_tp) - 1ull) / static_cast<uint64_t>(active_tp))
+          : m.bytes_head;
+  return eff_head + m.bytes_norms;
 }
 
 SplitPlan build_split_plan(const model::DenseModelSpec& m, const HardwareEnvelope& hw, const PlanOptions& opts) {
@@ -901,11 +908,8 @@ SplitPlan build_split_plan(const model::DenseModelSpec& m, const HardwareEnvelop
   }
 
   // Per-stage independent VRAM budgets (eliminates lumped-pool silent OOM on smaller heterogeneous GPUs!).
-  const uint64_t eff_head_bytes =
-      (active_tp > 1 && !opts.tp_keep_full_head_on_rank0)
-          ? ((m.bytes_head + static_cast<uint64_t>(active_tp) - 1ull) / static_cast<uint64_t>(active_tp))
-          : m.bytes_head;
-  const uint64_t head_and_norms = eff_head_bytes + m.bytes_norms;
+  const uint64_t head_and_norms =
+      effective_head_and_norms_bytes(m, active_tp, opts.tp_keep_full_head_on_rank0);
   auto layer_attn_eff = [&](int l) -> uint64_t {
     return (active_tp > 1) ? ((m.layer_attn_bytes[l] + static_cast<uint64_t>(active_tp) - 1ull) / static_cast<uint64_t>(active_tp))
                            : m.layer_attn_bytes[l];
@@ -1631,7 +1635,8 @@ AutoContextRecommendation recommend_auto_context_length(
 
   auto mandatory_vram_ok = [&](const SplitPlan& sp) -> bool {
     if (sp.attn_layers_in_vram != model.n_layer) return false;
-    const uint64_t required_head_and_norms = model.bytes_head + model.bytes_norms;
+    const uint64_t required_head_and_norms =
+        effective_head_and_norms_bytes(model, sp.tp_world, sp.opts.tp_keep_full_head_on_rank0);
     if (sp.pinned_head_vram_bytes < required_head_and_norms) return false;
     return per_gpu_vram_ok(sp);
   };
