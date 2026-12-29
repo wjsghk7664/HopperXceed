@@ -7,7 +7,7 @@
 托管于 Hugging Face [**`karwin7664`**](https://huggingface.co/karwin7664) 的全部 **160** 个预量化检查点完整目录（**160** 个已上线 + **0** 个上传中），直接依据 [`src/arch/execution_tier.h`](../src/arch/execution_tier.h) 映射至 [**CUDAXceed**](https://github.com/wjsghk7664/CUDAXceed) 与全部 **12** 个架构特化分支仓库。
 
 > [!NOTE]
-> **量化格式范围（`v1.1.0`）**：专用 **`FITQ 2.0`**（`Container v2`、15-code 网格量化、Block-128 A8、Dense/MoE/AVX2，配套 [`Morrowmake/fitq`](https://github.com/Morrowmake/fitq)）已在 **`v1.1.0`** 正式上线，与经过验证的 `VTQ 1.0`、`FITQ 1.0`、`FITQ-128`、`NVFP4`、`MXFP4`、`NL3`/`NL4`、`Q8_0` 及标准 GGUF 检查点并行提供。
+> **量化格式范围（`v1.1.0` + `XQ v4.0` + Hopper Cycle 11b / `2× H200` Cycle 2）**：专用 **`FITQ 2.0`**（`Container v2`、15-code 网格量化、Block-128 A8、Dense/MoE/AVX2，配套 [`Morrowmake/fitq`](https://github.com/Morrowmake/fitq)）、**`XQ v4.0`**（`VXQ`/`ATXQ`/`TXQ`，配套 [`wjsghk7664/XQ`](https://github.com/wjsghk7664/XQ)）与 **Hopper `sm_90a`** 原生内核（`HopperXceed` / `HopperXceed-Dense`：原生 **`MXFP8`** WGMMA H100 `667.0 TFLOPS` / H200 `695.9–700.8 TFLOPS`、`FITQ 2.0` `wgmma.s8`、`NVFP4-SP`/`MXFP4` `W4A8-FP8`、`FITQ-128` 2-WG WGMMA，以及经实测验证的 1× H100 大型 MoE 卸载与 `2× H200 141GB NV18` 100% HBM3e 全显存 `NemoChonk-Flash-422B MXFP4` 与 `DeepSeek-V4.1-Flash VTQ-T3`）均已正式上线并完成实测验证，与 `VTQ 1.0`、`FITQ 1.0`、`FITQ-128`、`NVFP4`、`MXFP4`、`NL3`/`NL4`、`Q8_0` 及标准 GGUF 检查点并行提供。
 
 ---
 
@@ -45,7 +45,7 @@
 | [**HopperXceed-Dense**](https://github.com/wjsghk7664/HopperXceed-Dense) | Hopper (H100 SXM5 / H100 PCIe / H100 NVL / H200 / GH200) (`sm_90a`) | `Dense/VLM` | **56** (`56` 已上线) | `8` |
 | [**BlackwellXceed-Dense**](https://github.com/wjsghk7664/BlackwellXceed-Dense) | Blackwell (B200 / B300 Ultra / RTX PRO 6000 / RTX 50 / DGX Spark) (`sm_100a/103a/120a/121a`) | `Dense/VLM` | **56** (`56` 已上线) | `22` |
 
-- **配套量化工具链**: [**Morrowmake/fitq**](https://github.com/Morrowmake/fitq) (FITQ 2.0 (Container v2) 15-code trellis quantizer, verifier & reference evaluator) · [**VTQ**](https://github.com/wjsghk7664/VTQ) (Calibration-free VTQ 1.0 GGUF v3 vector/lattice quantizer) · [**fitq-Volta**](https://github.com/wjsghk7664/fitq-Volta) (FITQ 1.0 / FITQ-128 trellis quantizer & verifier) · [**fitq-engram-assembler**](https://github.com/wjsghk7664/fitq-engram-assembler) (Zero-dependency DeepSeek-V4.1 FITQ Engram table assembler)
+- **配套量化工具链**: [**Morrowmake/fitq**](https://github.com/Morrowmake/fitq) (FITQ 2.0 (Container v2) 15-code trellis quantizer, verifier & reference evaluator) · [**XQ (VTQ)**](https://github.com/wjsghk7664/XQ) (XQ v4.0 多架构网格/微缩放量化器与 VTQ 1.0 GGUF v3 编解码器) · [**fitq-Volta**](https://github.com/wjsghk7664/fitq-Volta) (FITQ 1.0 / FITQ-128 trellis quantizer & verifier) · [**fitq-engram-assembler**](https://github.com/wjsghk7664/fitq-engram-assembler) (Zero-dependency DeepSeek-V4.1 FITQ Engram table assembler)
 
 ---
 

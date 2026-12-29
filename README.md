@@ -1,29 +1,31 @@
 # HopperXceed
 
 <!-- XCEED-HUB-BANNER-V1 -->
-> 🚀 **Unified Hub `v1.1.0` is Live:** Built from **[CUDAXceed](https://github.com/wjsghk7664/CUDAXceed)** (all 6 NVIDIA architectures `sm_70..sm_121a` + `sm_61`, MoE + Dense + Mixed-GPU, native `FITQ 2.0` & `XQ v2.2`). Star & Watch **[CUDAXceed](https://github.com/wjsghk7664/CUDAXceed)** · [Interactive Setup Hub](https://wjsghk7664.github.io/CUDAXceed/) · [XceedSimulator](https://karwin7664-xceed-simulator.static.hf.space) · [Discussions](https://github.com/wjsghk7664/CUDAXceed/discussions)
+> 🚀 **Unified Hub `v1.1.1` is Live:** Built from **[CUDAXceed](https://github.com/wjsghk7664/CUDAXceed)** (all 6 NVIDIA architectures `sm_70..sm_121a` + `sm_61`, MoE + Dense + Mixed-GPU). Star & Watch **[CUDAXceed](https://github.com/wjsghk7664/CUDAXceed)** · [Interactive Setup Hub](https://wjsghk7664.github.io/CUDAXceed/) · [XceedSimulator](https://karwin7664-xceed-simulator.static.hf.space) · [Discussions](https://github.com/wjsghk7664/CUDAXceed/discussions) · [Sponsor](https://github.com/sponsors/wjsghk7664)
 
 <p align="center">
   <strong>English</strong> &nbsp;|&nbsp; <a href="README.ko.md">한국어</a> &nbsp;|&nbsp; <a href="README.zh-CN.md">简体中文</a> &nbsp;|&nbsp; <a href="README.ja.md">日本語</a>
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-v1.1.0-10B981.svg" alt="Version: v1.1.0" />
+  <img src="https://img.shields.io/badge/Version-v1.1.1-10B981.svg" alt="Version: v1.1.1" />
   <img src="https://img.shields.io/badge/Arch-Hopper%20(sm__90a)-76B900.svg" alt="Hopper sm_90a" />
   <img src="https://img.shields.io/badge/Scope-MoE%20%2B%20Dense-0D9488.svg" alt="Scope" />
-  <img src="https://img.shields.io/badge/Upstream-CUDAXceed%20v1.1.0-2563EB.svg" alt="Upstream CUDAXceed v1.1.0" />
+  <img src="https://img.shields.io/badge/Upstream-CUDAXceed%20v1.1.1-2563EB.svg" alt="Upstream CUDAXceed v1.1.1" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-F59E0B.svg" alt="License: MIT" /></a>
 </p>
 
-Specialized derivative repository deterministically exported from upstream **[CUDAXceed v1.1.0](https://github.com/wjsghk7664/CUDAXceed)** (`CX_ARCH_PACKS=hopper;ampere;portable`, `CX_MODEL_SCOPE=all`).
+Specialized derivative repository deterministically exported from upstream **[CUDAXceed v1.1.1](https://github.com/wjsghk7664/CUDAXceed)** (`CX_ARCH_PACKS=hopper;ampere;portable`, `CX_MODEL_SCOPE=all`).
 
 ---
 
 ## Key Architecture Highlights
 
-- **Native Hopper `sm_90a` WGMMA + TMA 2D + 228 KiB FA3/MLA**: 3-warpgroup ping-pong `wgmma.mma_async` (`m64nNk16` FP16 & `m64nNk32` FP8 E4M3), hardware 2D TMA (`cp.async.bulk.tensor.2d`), fused `W4A8-FP8` (`NVFP4`/`MXFP4` → FP8 E4M3 WGMMA), Programmatic Dependent Launch (`PDL`), and 50 MiB L2 persistence (`CUPTI dropped=0`, `STL=0`).
-- **Native `FITQ 2.0` & `XQ v2.2` Support**: Full native `FITQ 2.0` (`Container v2`, 15 trellis codes + Plain8 + Block-128 A8 + 8-way AVX2 CPU offload) and `XQ v2.2` (`VXQ v2.1`, `ATXQ v2`, `TXQ v1`, `hxq_wgmma_sm90.cuh`), alongside `NVFP4`/`MXFP4`/`MXFP8`, `FITQ 1.0`/`FITQ-128`, `VTQ 1.0`, and GGUF/SafeTensors.
-- **Verified H100 80GB SXM5 Cycle 5 Roofline**: `Qwen4-35B-A3B` reaches **`21,598.8 tok/s`** 4K prefill and **`671.62 tok/s`** lossless `DFlash2-B16` (`E[τ]=9.07`); `NemoChonk-Nano-95B` (`MXFP4`) reaches **`9,933.2 tok/s`** 4K prefill (`5.03×`) and **`200.64 tok/s`** RAW decode; `Muse-30B` (`FITQ 2.0`) reaches **`9,883.1 tok/s`** 4K prefill (`5.80×`), **`125.71 tok/s`** RAW, and **`677.23 / 764.40 tok/s`** at `C=16`.
+- **Native Hopper `sm_90a` WGMMA + TMA 2D + 228 KiB FA3/MLA + Native `MXFP8`**: 3-warpgroup ping-pong `wgmma.mma_async` (`m64nNk16` FP16 & `m64nNk32` FP8 E4M3), hardware 2D TMA (`cp.async.bulk.tensor.2d`), native **`MXFP8` WGMMA** (**`667.0 TFLOPS`** H100 / **`695.9–700.8 TFLOPS`** `2× H200`, `0 B` spills), fused `W4A8-FP8` (`NVFP4`/`MXFP4` → FP8 E4M3 WGMMA), Programmatic Dependent Launch (`PDL`), and 50 MiB L2 persistence (`CUPTI dropped=0`, `STL=0`).
+- **Native `FITQ 2.0`, `XQ v4.0` / `XQ-KV v2` & `DeepSeek-V4.1` True Multi-Slot Continuous Batching**: Full native `FITQ 2.0` (`Container v2`, 15 trellis codes + Plain8 + Block-128 A8 + 8-way AVX2 CPU offload), `XQ v4.0` & `XQ-KV v2` (`VXQ v2.1`, `ATXQ v2`, `TXQ v1`), `DeepSeek-V4.1` true `M = B` continuous batching (resident per-slot CSA2 KV up to `16` slots, Hopper `sm_90a` `0 B` spill sparse attention, `lamport2=0ULP`), plus `NVFP4`/`MXFP4`/`MXFP8`, `FITQ 1.0`/`FITQ-128`, `VTQ 1.0`, and GGUF/SafeTensors.
+- **Verified `1× H100` Cycle 11b & `2× H200` 100% Full-VRAM Cycle 2 Roofline**:
+  - `1× H100 80GB SXM5`: `Muse-30B FITQ 2.0` 4K **`11,951.1 tok/s`** (`7.01×`) / `C=16` **`908.65 / 1,036.84`**; `Muse-30B NVFP4-SP` 4K **`12,235.0`** (`6.58×`) / `M=1` **`127.74`** / `C=16` **`1,106.24 / 1,248.65`**; `Qwen4-35B` 4K **`23,262.9`** / lossless `DFlash2-B16` **`826.59`** (`E[τ]=9.07`); `NemoChonk-Nano-95B` 16K **`13,254.0`** (`6.75×`) / `MTP` **`373.41`** / `C=16` **`1,252.93`**.
+  - `2× H200 141GB HBM3e NV18` (100% Full-VRAM): `NemoChonk-422B MXFP4` 16K **`6,235.8`** / `M=1` **`115.33`** / `MTP` **`166.72`** (KO Code **`229.33`**) / flag-free `C=16` RAW **`578.54`** steady / **`642.69`** overlap-dec (`3.81×` vs C1 auto-DP); `DeepSeek-V4.1-Flash VTQ-T3` 4K/16K/32K **`6,241.0 / 7,920.9 / 8,227.0`** (exact `next=223/685/4693`) / `lamport2=0ULP` RAW **`130.00`** / lossless `DSpark` EN **`320.41`** & KO **`322.38`** (`E[τ]=6.35`).
 
 ---
 
@@ -31,14 +33,14 @@ Specialized derivative repository deterministically exported from upstream **[CU
 
 | Property | Value |
 | :--- | :--- |
-| **Release Version** | **`v1.1.0`** (synced from `CUDAXceed` main incl. `XQ v2.2` + PR #18/#19) |
+| **Release Version** | **`v1.1.1`** (synced from `CUDAXceed v1.1.1` main incl. Cycle 11b, `2× H200` Cycle 2, `ds41` `M=B` batching, `XQ v4.0`/`XQ-KV v2` & PRs `#21`/`#24`/`#25`/`#26`) |
 | **Target Architecture** | **Hopper (`sm_90a`)** — H100 SXM5 80GB, H100 PCIe 80GB, H100 NVL 94GB, H200 SXM 141GB, GH200 Grace Hopper |
 | **Model Scope** | **Full MoE/Hybrid + Universal Dense/VLM** (`Hy4.1-flash`, `Qwen4`, `Mistral 5`, `Gemma 4`, `DeepSeek-V4.1`, `NemoChonk`, `Muse-Glimmer`, `Llama 3.3`, `Qwen 3`) |
 | **CMake Axes** | `CX_ARCH_PACKS=hopper;ampere;portable` · `CX_MODEL_SCOPE=all` · `CX_CUDA_ARCH=90a-real` |
 | **Emitted Binaries** | `vx` multicall binary + symlinks (`vx-serve`, `vx-prefill`, `vx-spec`, `vx-tier`) |
-| **CUDA Toolkit** | CUDA 12.8 / 12.9+ (12.9+ recommended for `sm_90a` WGMMA/TMA & `--compress-mode=size`) |
+| **CUDA Toolkit** | CUDA 12.8 / 12.9 / 13.x (12.9+ recommended for `sm_90a` WGMMA/TMA & `--compress-mode=size`) |
 | **Companion Sibling Fork** | **[HopperXceed-Dense](https://github.com/wjsghk7664/HopperXceed-Dense)** |
-| **Quantization Codecs** | **`FITQ 2.0`**, **`XQ v2.2`** (`VXQ v2.1`/`ATXQ v2`/`TXQ v1`), `W4A8-FP8` (`NVFP4`/`MXFP4`), `FP8 E4M3`, `FITQ 1.0`/`FITQ-128`, `VTQ 1.0`, GGUF |
+| **Quantization Codecs** | **`FITQ 2.0`**, **`XQ v4.0` / `XQ-KV v2`** (`VXQ v2.1`/`ATXQ v2`/`TXQ v1`), **`MXFP8`** WGMMA, `W4A8-FP8` (`NVFP4`/`MXFP4`), `FP8 E4M3`, `FITQ 1.0`/`FITQ-128`, `VTQ 1.0`, GGUF |
 
 ---
 

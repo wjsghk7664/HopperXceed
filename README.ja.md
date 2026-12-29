@@ -1,29 +1,31 @@
 # HopperXceed
 
 <!-- XCEED-HUB-BANNER-V1 -->
-> 🚀 **統合ハブ `v1.1.0` リリース：** **[CUDAXceed](https://github.com/wjsghk7664/CUDAXceed)** （全6世代 NVIDIA アーキテクチャ `sm_70..sm_121a` + `sm_61`、MoE + Dense + 異種マルチGPU、ネイティブ `FITQ 2.0`・`XQ v2.2`）から決定論的にエクスポートされた専用派生リポジトリです。**[CUDAXceed](https://github.com/wjsghk7664/CUDAXceed)** · [インタラクティブ設定ハブ](https://wjsghk7664.github.io/CUDAXceed/) · [XceedSimulator](https://karwin7664-xceed-simulator.static.hf.space) · [ディスカッション](https://github.com/wjsghk7664/CUDAXceed/discussions)
+> 🚀 **統合ハブ `CUDAXceed v1.1.1` リリース：** 本アーキテクチャ特化フォークは 6 世代ネイティブ統合エンジン **[CUDAXceed](https://github.com/wjsghk7664/CUDAXceed)**（`sm_70..sm_121a` + `sm_61`）からビルドされています。**[統合ハブを Star & Watch](https://github.com/wjsghk7664/CUDAXceed)** · [インタラクティブセットアップハブ](https://wjsghk7664.github.io/CUDAXceed/) · [XceedSimulator](https://karwin7664-xceed-simulator.static.hf.space) · [Discussions](https://github.com/wjsghk7664/CUDAXceed/discussions) · [スポンサー](https://github.com/sponsors/wjsghk7664)
 
 <p align="center">
   <a href="README.md">English</a> &nbsp;|&nbsp; <a href="README.ko.md">한국어</a> &nbsp;|&nbsp; <a href="README.zh-CN.md">简体中文</a> &nbsp;|&nbsp; <strong>日本語</strong>
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-v1.1.0-10B981.svg" alt="Version: v1.1.0" />
+  <img src="https://img.shields.io/badge/Version-v1.1.1-10B981.svg" alt="Version: v1.1.1" />
   <img src="https://img.shields.io/badge/Arch-Hopper%20(sm__90a)-76B900.svg" alt="Hopper sm_90a" />
   <img src="https://img.shields.io/badge/Scope-MoE%20%2B%20Dense-0D9488.svg" alt="Scope" />
-  <img src="https://img.shields.io/badge/Upstream-CUDAXceed%20v1.1.0-2563EB.svg" alt="Upstream CUDAXceed v1.1.0" />
+  <img src="https://img.shields.io/badge/Upstream-CUDAXceed%20v1.1.1-2563EB.svg" alt="Upstream CUDAXceed v1.1.1" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-F59E0B.svg" alt="License: MIT" /></a>
 </p>
 
-アップストリーム **[CUDAXceed v1.1.0](https://github.com/wjsghk7664/CUDAXceed)** から決定論的にエクスポートされた Hopper 専用派生リポジトリです（`CX_ARCH_PACKS=hopper;ampere;portable`、`CX_MODEL_SCOPE=all`）。
+アップストリーム **[CUDAXceed v1.1.1](https://github.com/wjsghk7664/CUDAXceed)** から決定論的にエクスポートされた Hopper 専用派生リポジトリです（`CX_ARCH_PACKS=hopper;ampere;portable`、`CX_MODEL_SCOPE=all`）。
 
 ---
 
 ## 主なアーキテクチャ特長
 
-- **ネイティブ Hopper `sm_90a` WGMMA + TMA 2D + 228 KiB FA3/MLA**：3-warpgroup ピンポン `wgmma.mma_async`（`m64nNk16` FP16 および `m64nNk32` FP8 E4M3）、ハードウェア 2D TMA（`cp.async.bulk.tensor.2d`）、融合 `W4A8-FP8`（`NVFP4`/`MXFP4` → FP8 E4M3 WGMMA）、`PDL`（Programmatic Dependent Launch）、50 MiB L2 常駐（`CUPTI dropped=0`、`STL=0`）。
-- **ネイティブ `FITQ 2.0` & `XQ v2.2` 対応**：`FITQ 2.0`（`Container v2`、15コード・トレリス、Plain8、Block-128 A8、8-way AVX2 CPU オフロード）および `XQ v2.2`（`VXQ v2.1`、`ATXQ v2`、`TXQ v1`、`hxq_wgmma_sm90.cuh`）に加え、`NVFP4`/`MXFP4`/`MXFP8`、`FITQ 1.0`/`FITQ-128`、`VTQ 1.0`、GGUF/SafeTensors をサポートします。
-- **実機 H100 80GB SXM5 Cycle 5 Roofline 実測**：`Qwen4-35B-A3B` 4K プリフィル **`21,598.8 tok/s`**・ロスレス `DFlash2-B16` **`671.62 tok/s`**（`E[τ]=9.07`）、`NemoChonk-Nano-95B`（`MXFP4`）4K プリフィル **`9,933.2 tok/s`**（`5.03×`）・RAW **`200.64 tok/s`**、`Muse-30B`（`FITQ 2.0`）4K プリフィル **`9,883.1 tok/s`**（`5.80×`）・RAW **`125.71 tok/s`**・`C=16` **`677.23 / 764.40 tok/s`**。
+- **ネイティブ Hopper `sm_90a` WGMMA + TMA 2D + 228 KiB FA3/MLA + ネイティブ `MXFP8`**：3-warpgroup ピンポン `wgmma.mma_async`（`m64nNk16` FP16 および `m64nNk32` FP8 E4M3）、ハードウェア 2D TMA（`cp.async.bulk.tensor.2d`）、ネイティブ **`MXFP8` WGMMA**（H100 **`667.0 TFLOPS`** / `2× H200` **`695.9–700.8 TFLOPS`**、`0 B` スピル）、融合 `W4A8-FP8`（`NVFP4`/`MXFP4` → FP8 E4M3 WGMMA）、`PDL`（Programmatic Dependent Launch）、50 MiB L2 常駐（`CUPTI dropped=0`、`STL=0`）。
+- **ネイティブ `FITQ 2.0`、`XQ v4.0` / `XQ-KV v2` および `DeepSeek-V4.1` 真のマルチスロット連続バッチ処理**：`FITQ 2.0`（`Container v2`、15コード・トレリス、Plain8、Block-128 A8、8-way AVX2 CPU オフロード）、`XQ v4.0` および `XQ-KV v2`（`VXQ v2.1`、`ATXQ v2`、`TXQ v1`）、`DeepSeek-V4.1` 真 `M = B` 連続バッチ処理（スロット別常駐 CSA2 KV 最大 `16` スロット、Hopper `sm_90a` `0 B` スピルスパースアテンション、`lamport2=0ULP`）に加え、`NVFP4`/`MXFP4`/`MXFP8`、`FITQ 1.0`/`FITQ-128`、`VTQ 1.0`、GGUF/SafeTensors をサポートします。
+- **実機 `1× H100` Cycle 11b および `2× H200` 100% フル VRAM Cycle 2 Roofline 実測**：
+  - `1× H100 80GB SXM5`：`Muse-30B FITQ 2.0` 4K **`11,951.1 tok/s`**（`7.01×`）/ `C=16` **`908.65 / 1,036.84`**、`Muse-30B NVFP4-SP` 4K **`12,235.0`**（`6.58×`）/ `M=1` **`127.74`** / `C=16` **`1,106.24 / 1,248.65`**、`Qwen4-35B` 4K **`23,262.9`** / ロスレス `DFlash2-B16` **`826.59`**（`E[τ]=9.07`）、`NemoChonk-Nano-95B` 16K **`13,254.0`**（`6.75×`）/ `MTP` **`373.41`** / `C=16` **`1,252.93`**。
+  - `2× H200 141GB HBM3e NV18`（100% フル VRAM）：`NemoChonk-422B MXFP4` 16K **`6,235.8`** / `M=1` **`115.33`** / `MTP` **`166.72`**（KO Code **`229.33`**）/ フラグ不要 `C=16` RAW **`578.54`** steady / **`642.69`** overlap-dec（C1 自動 DP 比 `3.81×`）；`DeepSeek-V4.1-Flash VTQ-T3` 4K/16K/32K **`6,241.0 / 7,920.9 / 8,227.0`**（厳密 `next=223/685/4693`）/ `lamport2=0ULP` RAW **`130.00`** / ロスレス `DSpark` EN **`320.41`** & KO **`322.38`**（`E[τ]=6.35`）。
 
 ---
 
@@ -31,14 +33,14 @@
 
 | 項目 | 値 |
 | :--- | :--- |
-| **リリースバージョン** | **`v1.1.0`**（`CUDAXceed` main の `XQ v2.2` + PR #18/#19 含む同期） |
+| **リリースバージョン** | **`v1.1.1`**（`CUDAXceed v1.1.1` main 同期：Cycle 11b、`2× H200` Cycle 2、`ds41` `M=B` バッチ、`XQ v4.0`/`XQ-KV v2`、PR `#21`/`#24`/`#25`/`#26` 含む） |
 | **対象アーキテクチャ** | **Hopper (`sm_90a`)** — H100 SXM5 80GB、H100 PCIe 80GB、H100 NVL 94GB、H200 SXM 141GB、GH200 Grace Hopper |
 | **モデル範囲** | **フル MoE/Hybrid + 汎用 Dense/VLM**（`Hy4.1-flash`、`Qwen4`、`Mistral 5`、`Gemma 4`、`DeepSeek-V4.1`、`NemoChonk`、`Muse-Glimmer`、`Llama 3.3`、`Qwen 3`） |
 | **CMake 軸** | `CX_ARCH_PACKS=hopper;ampere;portable` · `CX_MODEL_SCOPE=all` · `CX_CUDA_ARCH=90a-real` |
 | **出力バイナリ** | `vx` マルチコールバイナリ + シンボリックリンク（`vx-serve`、`vx-prefill`、`vx-spec`、`vx-tier`） |
-| **CUDA ツールキット** | CUDA 12.8 / 12.9+（`sm_90a` WGMMA/TMA および `--compress-mode=size` のため 12.9+ 推奨） |
+| **CUDA ツールキット** | CUDA 12.8 / 12.9 / 13.x（`sm_90a` WGMMA/TMA および `--compress-mode=size` のため 12.9+ 推奨） |
 | **姉妹フォーク** | **[HopperXceed-Dense](https://github.com/wjsghk7664/HopperXceed-Dense)** |
-| **量子化コーデック** | **`FITQ 2.0`**、**`XQ v2.2`**（`VXQ v2.1`/`ATXQ v2`/`TXQ v1`）、`W4A8-FP8`（`NVFP4`/`MXFP4`）、`FP8 E4M3`、`FITQ 1.0`/`FITQ-128`、`VTQ 1.0`、GGUF |
+| **量子化コーデック** | **`FITQ 2.0`**、**`XQ v4.0` / `XQ-KV v2`**（`VXQ v2.1`/`ATXQ v2`/`TXQ v1`）、**`MXFP8`** WGMMA、`W4A8-FP8`（`NVFP4`/`MXFP4`）、`FP8 E4M3`、`FITQ 1.0`/`FITQ-128`、`VTQ 1.0`、GGUF |
 
 ---
 

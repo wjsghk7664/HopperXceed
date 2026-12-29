@@ -1,29 +1,31 @@
 # HopperXceed
 
 <!-- XCEED-HUB-BANNER-V1 -->
-> 🚀 **统一主线 `v1.1.0` 已发布：** 由 **[CUDAXceed](https://github.com/wjsghk7664/CUDAXceed)** （覆盖全部 6 代 NVIDIA 架构 `sm_70..sm_121a` + `sm_61`，MoE + Dense + 异构多卡，原生 `FITQ 2.0` 与 `XQ v2.2`）自动导出的专属分支仓库。**[CUDAXceed](https://github.com/wjsghk7664/CUDAXceed)** · [交互式配置中心](https://wjsghk7664.github.io/CUDAXceed/) · [XceedSimulator](https://karwin7664-xceed-simulator.static.hf.space) · [社区讨论](https://github.com/wjsghk7664/CUDAXceed/discussions)
+> 🚀 **统一主仓库 `CUDAXceed v1.1.1` 发布：** 本架构专用分支构建自 6 大原生架构（`sm_70..sm_121a` + `sm_61`）统一引擎 **[CUDAXceed](https://github.com/wjsghk7664/CUDAXceed)**。**[主仓库 Star & Watch](https://github.com/wjsghk7664/CUDAXceed)** · [交互式配置中心](https://wjsghk7664.github.io/CUDAXceed/) · [XceedSimulator](https://karwin7664-xceed-simulator.static.hf.space) · [Discussions](https://github.com/wjsghk7664/CUDAXceed/discussions) · [赞助支持](https://github.com/sponsors/wjsghk7664)
 
 <p align="center">
   <a href="README.md">English</a> &nbsp;|&nbsp; <a href="README.ko.md">한국어</a> &nbsp;|&nbsp; <strong>简体中文</strong> &nbsp;|&nbsp; <a href="README.ja.md">日本語</a>
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-v1.1.0-10B981.svg" alt="Version: v1.1.0" />
+  <img src="https://img.shields.io/badge/Version-v1.1.1-10B981.svg" alt="Version: v1.1.1" />
   <img src="https://img.shields.io/badge/Arch-Hopper%20(sm__90a)-76B900.svg" alt="Hopper sm_90a" />
   <img src="https://img.shields.io/badge/Scope-MoE%20%2B%20Dense-0D9488.svg" alt="Scope" />
-  <img src="https://img.shields.io/badge/Upstream-CUDAXceed%20v1.1.0-2563EB.svg" alt="Upstream CUDAXceed v1.1.0" />
+  <img src="https://img.shields.io/badge/Upstream-CUDAXceed%20v1.1.1-2563EB.svg" alt="Upstream CUDAXceed v1.1.1" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-F59E0B.svg" alt="License: MIT" /></a>
 </p>
 
-由上游 **[CUDAXceed v1.1.0](https://github.com/wjsghk7664/CUDAXceed)** 确定性导出的 Hopper 专属衍生仓库（`CX_ARCH_PACKS=hopper;ampere;portable`，`CX_MODEL_SCOPE=all`）。
+由上游 **[CUDAXceed v1.1.1](https://github.com/wjsghk7664/CUDAXceed)** 确定性导出的 Hopper 专属衍生仓库（`CX_ARCH_PACKS=hopper;ampere;portable`，`CX_MODEL_SCOPE=all`）。
 
 ---
 
 ## 核心架构亮点
 
-- **原生 Hopper `sm_90a` WGMMA + TMA 2D + 228 KiB FA3/MLA**：3-warpgroup 乒乓 `wgmma.mma_async`（`m64nNk16` FP16 与 `m64nNk32` FP8 E4M3）、硬件 2D TMA（`cp.async.bulk.tensor.2d`）、融合 `W4A8-FP8`（`NVFP4`/`MXFP4` → FP8 E4M3 WGMMA）、`PDL`（Programmatic Dependent Launch）以及 50 MiB L2 驻留策略（`CUPTI dropped=0`、`STL=0`）。
-- **原生 `FITQ 2.0` 与 `XQ v2.2` 支持**：完整支持 `FITQ 2.0`（`Container v2`、15 码网格、Plain8、Block-128 A8、8 路 AVX2 CPU 卸载）与 `XQ v2.2`（`VXQ v2.1`、`ATXQ v2`、`TXQ v1`、`hxq_wgmma_sm90.cuh`），同时兼容 `NVFP4`/`MXFP4`/`MXFP8`、`FITQ 1.0`/`FITQ-128`、`VTQ 1.0` 及 GGUF/SafeTensors。
-- **H100 80GB SXM5 Cycle 5 Roofline 实测**：`Qwen4-35B-A3B` 4K 预填充 **`21,598.8 tok/s`**、无损 `DFlash2-B16` **`671.62 tok/s`**（`E[τ]=9.07`）；`NemoChonk-Nano-95B`（`MXFP4`）4K 预填充 **`9,933.2 tok/s`**（`5.03×`）、RAW **`200.64 tok/s`**；`Muse-30B`（`FITQ 2.0`）4K 预填充 **`9,883.1 tok/s`**（`5.80×`）、RAW **`125.71 tok/s`**、`C=16` **`677.23 / 764.40 tok/s`**。
+- **原生 Hopper `sm_90a` WGMMA + TMA 2D + 228 KiB FA3/MLA + 原生 `MXFP8`**：3-warpgroup 乒乓 `wgmma.mma_async`（`m64nNk16` FP16 与 `m64nNk32` FP8 E4M3）、硬件 2D TMA（`cp.async.bulk.tensor.2d`）、原生 **`MXFP8` WGMMA**（H100 **`667.0 TFLOPS`** / `2× H200` **`695.9–700.8 TFLOPS`**，`0 B` 溢出）、融合 `W4A8-FP8`（`NVFP4`/`MXFP4` → FP8 E4M3 WGMMA）、`PDL`（Programmatic Dependent Launch）以及 50 MiB L2 驻留策略（`CUPTI dropped=0`、`STL=0`）。
+- **原生 `FITQ 2.0`、`XQ v4.0` / `XQ-KV v2` 与 `DeepSeek-V4.1` 真多槽连续批处理**：完整支持 `FITQ 2.0`（`Container v2`、15 码网格、Plain8、Block-128 A8、8 路 AVX2 CPU 卸载）、`XQ v4.0` 与 `XQ-KV v2`（`VXQ v2.1`、`ATXQ v2`、`TXQ v1`）、`DeepSeek-V4.1` 真 `M = B` 连续批处理（按槽常驻 CSA2 KV 最高 `16` 槽、Hopper `sm_90a` `0 B` 溢出稀疏注意力、`lamport2=0ULP`），并兼容 `NVFP4`/`MXFP4`/`MXFP8`、`FITQ 1.0`/`FITQ-128`、`VTQ 1.0` 及 GGUF/SafeTensors。
+- **`1× H100` Cycle 11b 与 `2× H200` 100% 全显存 Cycle 2 Roofline 实测**：
+  - `1× H100 80GB SXM5`：`Muse-30B FITQ 2.0` 4K **`11,951.1 tok/s`**（`7.01×`）/ `C=16` **`908.65 / 1,036.84`**；`Muse-30B NVFP4-SP` 4K **`12,235.0`**（`6.58×`）/ `M=1` **`127.74`** / `C=16` **`1,106.24 / 1,248.65`**；`Qwen4-35B` 4K **`23,262.9`** / 无损 `DFlash2-B16` **`826.59`**（`E[τ]=9.07`）；`NemoChonk-Nano-95B` 16K **`13,254.0`**（`6.75×`）/ `MTP` **`373.41`** / `C=16` **`1,252.93`**。
+  - `2× H200 141GB HBM3e NV18`（100% 全显存）：`NemoChonk-422B MXFP4` 16K **`6,235.8`** / `M=1` **`115.33`** / `MTP` **`166.72`**（KO Code **`229.33`**）/ 免参数 `C=16` RAW **`578.54`** steady / **`642.69`** overlap-dec（较 C1 自动 DP 达 `3.81×`）；`DeepSeek-V4.1-Flash VTQ-T3` 4K/16K/32K **`6,241.0 / 7,920.9 / 8,227.0`**（严格 `next=223/685/4693`）/ `lamport2=0ULP` RAW **`130.00`** / 无损 `DSpark` EN **`320.41`** 与 KO **`322.38`**（`E[τ]=6.35`）。
 
 ---
 
@@ -31,14 +33,14 @@
 
 | 属性 | 说明 |
 | :--- | :--- |
-| **发布版本** | **`v1.1.0`**（同步自 `CUDAXceed` main，含 `XQ v2.2` + PR #18/#19） |
+| **发布版本** | **`v1.1.1`**（同步自 `CUDAXceed v1.1.1` main，含 Cycle 11b、`2× H200` Cycle 2、`ds41` `M=B` 批处理、`XQ v4.0`/`XQ-KV v2` 与 PR `#21`/`#24`/`#25`/`#26`） |
 | **目标架构** | **Hopper (`sm_90a`)** — H100 SXM5 80GB、H100 PCIe 80GB、H100 NVL 94GB、H200 SXM 141GB、GH200 Grace Hopper |
 | **模型范围** | **全量 MoE/Hybrid + 通用 Dense/VLM**（`Hy4.1-flash`、`Qwen4`、`Mistral 5`、`Gemma 4`、`DeepSeek-V4.1`、`NemoChonk`、`Muse-Glimmer`、`Llama 3.3`、`Qwen 3`） |
 | **CMake 参数轴** | `CX_ARCH_PACKS=hopper;ampere;portable` · `CX_MODEL_SCOPE=all` · `CX_CUDA_ARCH=90a-real` |
 | **输出二进制** | `vx` 多合一二进制 + 符号链接（`vx-serve`、`vx-prefill`、`vx-spec`、`vx-tier`） |
-| **CUDA 工具链** | CUDA 12.8 / 12.9+（推荐 12.9+ 以启用 `sm_90a` WGMMA/TMA 与 `--compress-mode=size`） |
+| **CUDA 工具链** | CUDA 12.8 / 12.9 / 13.x（推荐 12.9+ 以启用 `sm_90a` WGMMA/TMA 与 `--compress-mode=size`） |
 | **姊妹仓库** | **[HopperXceed-Dense](https://github.com/wjsghk7664/HopperXceed-Dense)** |
-| **量化编解码器** | **`FITQ 2.0`**、**`XQ v2.2`**（`VXQ v2.1`/`ATXQ v2`/`TXQ v1`）、`W4A8-FP8`（`NVFP4`/`MXFP4`）、`FP8 E4M3`、`FITQ 1.0`/`FITQ-128`、`VTQ 1.0`、GGUF |
+| **量化编解码器** | **`FITQ 2.0`**、**`XQ v4.0` / `XQ-KV v2`**（`VXQ v2.1`/`ATXQ v2`/`TXQ v1`）、**`MXFP8`** WGMMA、`W4A8-FP8`（`NVFP4`/`MXFP4`）、`FP8 E4M3`、`FITQ 1.0`/`FITQ-128`、`VTQ 1.0`、GGUF |
 
 ---
 

@@ -7,7 +7,7 @@
 Hugging Face [**`karwin7664`**](https://huggingface.co/karwin7664)에 호스팅된 전체 **160**종 사전 양자화 체크포인트(**160**종 라이브 + **0**종 업로드 중) 통합 카탈로그입니다. 모든 엔진 호환성은 [`src/arch/execution_tier.h`](../src/arch/execution_tier.h)를 기준으로 [**CUDAXceed**](https://github.com/wjsghk7664/CUDAXceed) 및 **12개** 아키텍처 특화 포크에 직접 매핑됩니다.
 
 > [!NOTE]
-> **양자화 포맷 범위 (`v1.1.0`)**: 전용 **`FITQ 2.0`**(`Container v2`, 15-code 트렐리스, Block-128 A8, Dense/MoE/AVX2, [`Morrowmake/fitq`](https://github.com/Morrowmake/fitq)) 지원이 **`v1.1.0`**에 정식 탑재되었으며, 검증된 `VTQ 1.0`, `FITQ 1.0`, `FITQ-128`, `NVFP4`, `MXFP4`, `NL3`/`NL4`, `Q8_0`, 표준 GGUF 체크포인트와 함께 제공됩니다.
+> **양자화 포맷 범위 (`v1.1.0` + `XQ v4.0` + Hopper Cycle 11b / `2× H200` Cycle 2)**: 전용 **`FITQ 2.0`**(`Container v2`, 15-code 트렐리스, Block-128 A8, Dense/MoE/AVX2, [`Morrowmake/fitq`](https://github.com/Morrowmake/fitq)), **`XQ v4.0`**(`VXQ`/`ATXQ`/`TXQ`, [`wjsghk7664/XQ`](https://github.com/wjsghk7664/XQ)), 그리고 **Hopper `sm_90a`** 네이티브 커널(`HopperXceed` / `HopperXceed-Dense`: 네이티브 **`MXFP8`** WGMMA H100 `667.0 TFLOPS` / H200 `695.9–700.8 TFLOPS`, `FITQ 2.0` `wgmma.s8`, `NVFP4-SP`/`MXFP4` `W4A8-FP8`, `FITQ-128` 2-WG WGMMA, 및 실측 검증된 1× H100 대형 MoE 오프로드와 `2× H200 141GB NV18` 100% HBM3e 풀-VRAM `NemoChonk-Flash-422B MXFP4`·`DeepSeek-V4.1-Flash VTQ-T3`)이 정식 탑재·실측 검증되었으며, `VTQ 1.0`, `FITQ 1.0`, `FITQ-128`, `NVFP4`, `MXFP4`, `NL3`/`NL4`, `Q8_0`, 표준 GGUF 체크포인트와 함께 제공됩니다.
 
 ---
 
@@ -45,7 +45,7 @@ Hugging Face [**`karwin7664`**](https://huggingface.co/karwin7664)에 호스팅�
 | [**HopperXceed-Dense**](https://github.com/wjsghk7664/HopperXceed-Dense) | Hopper (H100 SXM5 / H100 PCIe / H100 NVL / H200 / GH200) (`sm_90a`) | `Dense/VLM` | **56** (`56` 라이브) | `8` |
 | [**BlackwellXceed-Dense**](https://github.com/wjsghk7664/BlackwellXceed-Dense) | Blackwell (B200 / B300 Ultra / RTX PRO 6000 / RTX 50 / DGX Spark) (`sm_100a/103a/120a/121a`) | `Dense/VLM` | **56** (`56` 라이브) | `22` |
 
-- **동반 양자화 툴체인**: [**Morrowmake/fitq**](https://github.com/Morrowmake/fitq) (FITQ 2.0 (Container v2) 15-code trellis quantizer, verifier & reference evaluator) · [**VTQ**](https://github.com/wjsghk7664/VTQ) (Calibration-free VTQ 1.0 GGUF v3 vector/lattice quantizer) · [**fitq-Volta**](https://github.com/wjsghk7664/fitq-Volta) (FITQ 1.0 / FITQ-128 trellis quantizer & verifier) · [**fitq-engram-assembler**](https://github.com/wjsghk7664/fitq-engram-assembler) (Zero-dependency DeepSeek-V4.1 FITQ Engram table assembler)
+- **동반 양자화 툴체인**: [**Morrowmake/fitq**](https://github.com/Morrowmake/fitq) (FITQ 2.0 (Container v2) 15-code trellis quantizer, verifier & reference evaluator) · [**XQ (VTQ)**](https://github.com/wjsghk7664/XQ) (XQ v4.0 멀티 아키텍처 트렐리스/마이크로스케일링 양자화기 및 VTQ 1.0 GGUF v3 코덱) · [**fitq-Volta**](https://github.com/wjsghk7664/fitq-Volta) (FITQ 1.0 / FITQ-128 trellis quantizer & verifier) · [**fitq-engram-assembler**](https://github.com/wjsghk7664/fitq-engram-assembler) (Zero-dependency DeepSeek-V4.1 FITQ Engram table assembler)
 
 ---
 

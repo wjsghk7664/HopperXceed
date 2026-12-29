@@ -1573,10 +1573,14 @@ inline void host_reduce_bulk_rows_fp16(
   for (int row = row_lo; row < row_hi; ++row) {
     const size_t row_off = static_cast<size_t>(row) * static_cast<size_t>(D);
     float sc_r[kMaxTpWorld] = {};
+#if defined(__AVX2__) && (defined(__F16C__) || defined(_MSC_VER))
     bool all_unit_sc = true;
+#endif
     for (int sr = 0; sr < world; ++sr) {
       sc_r[sr] = src_sc[sr][row];
+#if defined(__AVX2__) && (defined(__F16C__) || defined(_MSC_VER))
       if (sc_r[sr] != 1.0f) all_unit_sc = false;
+#endif
     }
     float amax = 0.0f;
     int c = 0;
@@ -2221,6 +2225,9 @@ struct GgufTpState {
       if (ls.is_sliding) { any_sliding_layers = true; break; }
     }
 
+    if (cfg.kv_xq_bits != 0) {
+      vx::fail("Tp2Impl: --kv-mode xq{} is currently supported on single-GPU / PP models only (use --pp for multi-GPU)", cfg.kv_xq_bits);
+    }
     if (cfg.kv_int8_override >= 0) {
       kv_fmt = (cfg.kv_int8_override != 0) ? kKvFmtInt8 : kKvFmtFp16;
     } else if (!cfg.exact_fp32_fitq && plan.opts.kv_fp8_or_q8) {

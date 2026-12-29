@@ -4,7 +4,7 @@
   <a href="BENCHMARKS.md">English</a> &nbsp;|&nbsp; <strong>한국어</strong> &nbsp;|&nbsp; <a href="BENCHMARKS.zh-CN.md">简体中文</a> &nbsp;|&nbsp; <a href="BENCHMARKS.ja.md">日本語</a>
 </p>
 
-아래의 모든 수치는 검증된 `CUDAXceed v1.0.0–v1.1.0` 실물 하드웨어 벤치마크 캠페인에서 1:1 원문 그대로 추출했습니다 (**13개 실물 하드웨어 리그 / 14개 마스터 요약 프로필**, **6대 네이티브 NVIDIA GPU 아키텍처** 전 세대 커버: **Volta `sm_70`**, **Turing `sm_75`**, **Ampere `sm_80/86`**, **Ada `sm_89`**, **Hopper `sm_90a`**, **Blackwell `sm_120a`**). 미측정 추정치나 외삽 비교치는 단 1건도 포함하지 않았습니다.
+아래의 모든 수치는 검증된 `CUDAXceed v1.0.0–v1.1.0` 실물 하드웨어 벤치마크 캠페인에서 1:1 원문 그대로 추출했습니다 (**14개 실물 하드웨어 리그 / 15개 마스터 요약 프로필**, **6대 네이티브 NVIDIA GPU 아키텍처** 전 세대 커버: **Volta `sm_70`**, **Turing `sm_75`**, **Ampere `sm_80/86`**, **Ada `sm_89`**, **Hopper `sm_90a`**, **Blackwell `sm_120a`**). 미측정 추정치나 외삽 비교치는 단 1건도 포함하지 않았습니다.
 
 ---
 
@@ -14,7 +14,7 @@
 - **순수 프리필 (Pure Prefill)**: `vx-prefill`을 사용해 TTFT와 분리된 `4K / 8K / 16K / 32K` 컨텍스트 길이별 실측.
 - **디코드 및 투기적 디코딩**: 워밍업 제외 Best-of-3(`--reps 4`, 별도 표기 시 워밍업 제외 Best-of-2), 엄격 무손실(`--no-relax`, `E[τ]` 검증), 정확한 양자화 포맷·비트폭(`bpw`)·VRAM/RAM 배치·인터커넥트 조건과 함께 `T=0.0` / `T=0.7` 및 다중 사용자 연속 배치(`C=1/2/4/8/16`)를 보고.
 - **물리 루프라인 수렴 실증**: 플래그십 단일 GPU 및 멀티-GPU 워크로드 전반에서 다중 사이클 CUPTI(`dropped=0`), `ptxas` 제로-스필(`STL=0`), `<2%` 잔여 물리 루프라인 헤드룸을 증명.
-- **양자화 포맷 범위 (`v1.1.0`)**: 전용 **`FITQ 2.0`**(`Container v2`, 15-code 트렐리스, Block-128 A8, Dense/MoE/AVX2)이 **`v1.1.0`**에 정식 탑재·실측 검증되었으며, `VTQ 1.0`, `TuringQ TQ4`, `FITQ 1.0`, `FITQ-128`, `NVFP4`, `MXFP4`, 표준 GGUF와 함께 제공됩니다.
+- **양자화 포맷 범위 (`v1.1.0` + `XQ v4.0` + Hopper Cycle 11b / `2× H200` Cycle 2)**: 전용 **`FITQ 2.0`**(`Container v2`, 15-code 트렐리스, Block-128 A8, Dense/MoE/AVX2), **`XQ v4.0`**(`VXQ`/`ATXQ`/`TXQ`), 네이티브 Hopper **`MXFP8`** WGMMA(H100 `667.0 TFLOPS` / H200 `695.9–700.8 TFLOPS`, `0 failures`)가 정식 탑재·실측 검증되었으며, `VTQ 1.0`, `TuringQ TQ4`, `FITQ 1.0`, `FITQ-128`, `NVFP4`, `MXFP4`, 표준 GGUF와 함께 제공됩니다.
 
 ---
 
@@ -22,10 +22,10 @@
 
 | 검증 게이트 / 대상 | 플랫폼 및 툴체인 | 검증 결과 |
 | :--- | :--- | :--- |
-| **Linux 7-Arch CUDA & H100 `sm_90a` 게이트 (`v1.1.0`)** | GCC 13.3 + CUDA 12.9 (`70;75;80;86;89;90a;120a`, `-DVX_WERROR=ON`) | **37/37 CTest** (H100 `47.02 s`), `vx dense kcheck` `0 failure(s)`, `vx gpu-kcheck --synthetic` Hopper `0 failure(s)`, `CUPTI dropped=0`, WGMMA `STL=0`, FITQ 2.0 `0 B` 스필 (`sm_70`/`sm_86` `296` Dense + `119` MoE 커널) |
+| **Linux 7-Arch CUDA & Hopper `sm_90a` 게이트 (`v1.1.0` + Cycle 11b / H200 Cycle 2)** | GCC 13.3 + CUDA 12.9 (`70;75;80;86;89;90a;120a`, `-DVX_WERROR=ON`) | **37/37 CTest** (H100 `47.02 s`), `vx dense kcheck` `0 failure(s)`, H100 및 `2× H200` 양 GPU `vx gpu-kcheck --synthetic` `0 failure(s)` (`hopper sm_90a ds41` `0 failure(s)` 및 Test 17 네이티브 **`MXFP8`** WGMMA H100 **`667.0 TFLOPS`** / H200 **`695.9–700.8 TFLOPS`** 포함), `CUPTI dropped=0`, `SW/HW Thermal Slowdown = 0 us`, WGMMA `STL=0`, FITQ 2.0 `0 B` 스필 (`sm_70`/`sm_86` `296` Dense + `119` MoE 커널) |
 | **Linux 6-Arch CUDA 기준선 (`v1.0.0`)** | GCC 13.3 + CUDA 12.9 (`70;75;80;86;89;120a`, `-DVX_WERROR=ON`) | **247/247 타깃**, 에러 0, 경고 0, **30/30 CTest**, `119,938` 커널 (`>64 KiB` 정적 SMEM `0`건) |
 | **Windows MSVC + CUDA 빌드** | MSVC 19.44 `/W4 /WX` + CUDA 12.9 (`sm_86`) | **236/236 타깃**, 에러 0, 경고 0, **30/30 CTest** |
-| **GPU 합성 커널 자가 검증** | 실물 Tesla V100 (`sm_70`), RTX 3060 (`sm_86` WDDM) & H100 SXM5 (`sm_90a`) | **0 failures** (`vx gpu-kcheck --synthetic` 및 `vx dense kcheck`) |
+| **GPU 합성 커널 자가 검증** | 실물 Tesla V100 (`sm_70`), RTX 3060 (`sm_86` WDDM), H100 SXM5 & 2× H200 SXM5 (`sm_90a`) | **0 failures** (`vx gpu-kcheck --synthetic` 및 `vx dense kcheck`) |
 | **3-Lane 실사용 E2E QA** | Lane A Mock (Linux+Win `39/39`) · Lane B V100 (`48/48` + `44/44`) · Lane C Win11 RTX 3060 (`47/47`) | **178/178 통과, 0 실패** (OpenAI, Anthropic, Responses, Ollama, 비전, DFlash2, 툴콜링, 라우터 모드) |
 | **Codex PR Review Gate v2.1** | `gpt-6.3-astra` (상한 라운드, `-s read-only`) | **`P0=0 / P1=0`** · MIT 라이선스 및 `THIRD_PARTY_NOTICES.md` · 금지 라이선스 스캔 `0 hits` |
 
@@ -90,14 +90,16 @@
 | **`Muse-Glimmer-1.5-30B`** | Ada-NVFP4 (100% Full-VRAM) | 4K: `4,837.3` / 16K: `4,549.2` / 32K: `4,329.1` | mean `55.67` / max `55.76` (10p) | DFlash2 (Lossless): mean `404.29` / max `687.88`, E[τ] mean 9.54 / max 15.94 | C=16 agg `1,888.63` / pure `2,591.13` (E[τ]=15.94) | 4K PF `4,323.2→4,837.3` (1.12×); Spec `429.17→404.29` (0.94×) |
 | **`Gemma-4-31B-IT`** | NVFP4 (100% Full-VRAM) | 4K: `3,675.6` / 16K: `3,100.9` / 32K: `2,592.7` | — | DFlash2 (Lossless): mean `317.32` / max `563.67`, E[τ] mean 8.29 / max 14.17 | C=8 agg `908.50` / pure `1,106.28` (E[τ]=12.44) | 4K PF `3,277.9→3,675.6` (1.12×); Spec `297.76→317.32` (1.07×) |
 
-### Hopper (`sm_90a`) — 1x NVIDIA H100 80GB HBM3 SXM5 (132 SMs, 실측 HBM3 ~2,905–2,972 GB/s, `CUPTI dropped=0`, `STL=0`)
+### Hopper (`sm_90a`) — 1x NVIDIA H100 80GB HBM3 SXM5 (132 SMs, 실측 HBM3 ~2,910–2,974 GB/s, `CUPTI dropped=0`, `STL=0`, `SW/HW Thermal Slowdown = 0 us`)
 
-| 모델 | 양자화 및 메모리 배치 | 순수 프리필 (`tok/s`) | 무손실 RAW 디코드 (`T=0.0`, `tok/s`) | 무손실 투기 디코드 (`T=0.0` / `T=0.7`, `tok/s` & `E[τ]`) | 다중 사용자 서빙 (`T=0.0`, `tok/s`) | C0 → Cycle 5 최종 |
+| 모델 | 양자화 및 메모리 배치 | 순수 프리필 (`tok/s`) | 무손실 RAW 디코드 (`T=0.0`, `tok/s`) | 무손실 투기 디코드 (`T=0.0` / `T=0.7`, `tok/s` & `E[τ]`) | 다중 사용자 서빙 (`T=0.0`, `tok/s`) | C0 → Cycle 11b 최종 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **`Muse-Glimmer-1.5-30B-FITQ2-16G-32k`** *(W1)* | **FITQ 2.0** (`3.61 bpw`, `11.69 GiB`, 100% HBM3, INT8 KV) | 4K: **`9,883.1`** / 16K: **`8,960.1`** / 32K: **`8,095.9`** | `M=1` Struct: **`125.71`** | — | 순수-AR `C=1`: `101.65`/`106.15` · `C=4`: `222.76`/`231.63` · `C=8`: `394.13`/`424.69` · `C=16`: **`677.23`** 합산 / **`764.40`** 순수 | 4K/16K/32K PF **`5.80× / 5.35× / 4.94×`** (C0 `1,704.5/1,673.9/1,639.9`); `C=16` **`4.91×`**; RAW `121.47→125.71` |
-| **`AX-Muse-Glimmer-1.5-30B-NVFP4`** *(W2)* | **NVFP4-SP** (`W4A8-FP8` WGMMA, `4.50 bpw`, `14.60 GiB`, 100% HBM3, INT8 KV) | 4K: **`10,067.4`** / 16K: **`8,938.4`** / 32K: **`8,074.0`** | `M=1` Struct: **`84.76`** | — | 순수-AR `C=1`: `76.93`/`78.48` · `C=4`: `247.56`/`256.78` · `C=8`: `471.54`/`500.80` (`13.62×`) · `C=16`: **`789.15`** 합산 / **`870.93`** 순수 | 4K/16K/32K PF **`5.41× / 4.91× / 4.55×`** (C0 `1,859.5`); RAW `22.00→84.76` (**`3.85×`**); `C=16` **`3.20× / 2.93×`** |
-| **`VX-Qwen4-35B-A3B-KO-FITQ-3.4bpw`** *(W3)* | **FITQ-128** `3.4 bpw` (100% HBM3 `10,240` 엑스퍼트 `13.27 GB`, `f16` KV) + `DFlash2-B16` | 4K: **`21,598.8`** / 16K: **`19,169.8`** / 32K: **`18,093.4`** | EN Struct **`229.50`** / Code **`228.34`** / Prose **`229.53`** | `DFlash2-B16` (무손실) EN `T=0.0`: Struct **`671.62`** (`E[τ]=9.07`), Code **`569.80`** (`7.94`), Prose **`258.93`** (`2.23`); EN `T=0.7`: Code **`640.66`** (`9.77`); KO `T=0.0`: Struct **`630.33`** (`8.47`), Code **`601.29`** (`7.94`) | — | 4K/16K/32K PF **`+20.0% / +16.9% / +17.3%`** (C0 `17,998.1/16,400.4/15,422.8`); `CUPTI dropped=0` |
-| **`BX-NemoChonk-Nano-95B-Uncensored-MXFP4`** *(W4)* | **MXFP4** (`W4A8-FP8` WGMMA, 100% HBM3 `47.92 GiB` 엑스퍼트, `f16` KV) | 4K: **`9,933.2`** / 16K: **`9,812.0`** *(4/4 결정론적 `next=23683`)* | `T=0.0` Struct: **`200.64`** *(최소 TTFT `61 ms`)* | — | — | 4K/16K PF **`5.03× / 5.00×`** (C0 `1,975.9/1,963.9`); RAW `200.48→200.64`; `CUPTI dropped=0` |
+| **`Muse-Glimmer-1.5-30B-FITQ2-16G-32k`** *(W1)* | **FITQ 2.0** (`3.61 bpw`, `11.69 GiB`, 100% HBM3, INT8 KV) | 4K: **`11,951.1`** / 16K: **`10,899.1`** / 32K: **`9,839.0`** | `M=1` Struct: **`133.58`** | — | 순수-AR `C=1`: `124.43`/`128.91` · `C=4`: `270.87`/`281.69` · `C=8`: `500.46`/`537.36` · `C=16`: **`908.65`** 합산 / **`1,036.84`** 순수 | 4K/16K/32K PF **`7.01× / 6.51× / 6.00×`** (C0 `1,704.5/1,673.9/1,639.9`); `C=16` C0 대비 **`6.59×`** (C5 `677.23/764.40` 대비 `+34.2% / +35.6%`); RAW `121.47→133.58` |
+| **`AX-Muse-Glimmer-1.5-30B-NVFP4`** *(W2)* | **NVFP4-SP** (`W4A8-FP8` WGMMA, `4.50 bpw`, `14.60 GiB`, 100% HBM3, INT8 KV) | 4K: **`12,235.0`** / 16K: **`10,956.6`** / 32K: **`9,896.4`** | `M=1` Struct: **`127.74`** | — | 순수-AR `C=1`: `119.72`/`123.44` · `C=4`: `354.40`/`373.08` · `C=8`: `665.84`/`717.64` · `C=16`: **`1,106.24`** 합산 / **`1,248.65`** 순수 | 4K/16K/32K PF **`6.58× / 6.01× / 5.57×`** (C0 `1,859.5/1,821.9/1,775.4`); RAW `22.00→127.74` (C0 대비 **`5.81×`**, C5 `84.76` 대비 **`+50.7%`**); `C=16` C5 (`789.15/870.93`) 대비 **`+40.2% / +43.4%`** |
+| **`VX-Qwen4-35B-A3B-KO-FITQ-3.4bpw`** *(W3)* | **FITQ-128** `3.4 bpw` (100% HBM3 `10,240` 엑스퍼트 `13.25 GB`, `f16` KV) + `DFlash2-B16` | 4K: **`23,263.0`** / 16K: **`22,159.8`** / 32K: **`21,673.6`** *(`br4`/`br8` QSA ITS 데드락 수정, `0 failures`)* | EN Struct: **`288.34`** | `DFlash2-B16` (무손실, `--no-relax`) C11b `T=0.0`: EN Struct **`826.55`** (`E[τ]=8.47`), EN Code **`760.91`** (`8.47`), EN JSON-Guided **`529.51`** (`4.98`), KO Struct **`817.51`** (`8.47`) *(C10: EN `T=0.7` Struct `763.79` / Code `673.92`, KO `T=0.0` Code `697.03` / 자유 JSON `528.37`)* | `C=16` Struct: **`933.01`** steady / **`1,123.32`** overlap-dec | 4K/16K/32K PF **`+29.3% / +35.1% / +40.5%`** (C0 `17,998.1/16,400.4/15,422.8`); RAW C5 (`229.50`) 대비 **`+25.6%`**; `CUPTI dropped=0` |
+| **`BX-NemoChonk-Nano-95B-Uncensored-MXFP4`** *(W4)* | **MXFP4** (`W4A8-FP8` WGMMA, 100% HBM3 `47.92 GB` 엑스퍼트, `f16` KV) | 4K: **`12,682.7`** / 16K: **`13,254.2`** / 32K: **`12,777.2`** | `T=0.0` Struct: **`203.62`** *(최소 TTFT `30 ms`; `VX_HOPPER_M5_MOE_R1=1` 시 `213.30`)* | Native MTP (`depth=3`, `T=0.0`): Code **`373.43`** (`E[τ]=3.10`, 최소 TTFT `40 ms`), Struct **`292.12`** (`E[τ]=2.65`, 최소 TTFT `30 ms`) | `C=16` Struct: **`897.27`** steady / **`998.10`** overlap-dec · Code: **`826.04`** steady / **`933.11`** overlap-dec | 4K/16K PF **`6.42× / 6.75×`** (C0 `1,975.9/1,963.9`); `C=16` CUPTI `1,485.4 ms → 937.53 ms` (`dropped=0`) |
+| **`NemoChonk-Flash-422B-Pruned-MXFP4`** *(W5 · 대형 MoE 오프로드)* | **MXFP4** (`32.3–34.4%` HBM3 `[58.15–61.83/179.95 GB]` + 고정 RAM `119.4–130.8 GB`, `12× AVX-512 VNNI` + Pack 5J NM ZeroSkip, `f16` KV) | 4K: **`1,179.7`** / 16K: **`2,332.9`** / 32K: **`2,815.6`** *(C2 `super_chunk=32768`, 정확 `next=1095/2085/1135`)* | `T=0.0` Struct: **`33.52`** *(최소 TTFT `949 ms`)* | Native MTP (`depth=3`, `31.9%` HBM3): C2 `T=0.0` EN Struct **`61.09`** (`E[τ]=2.67`), KO Code **`62.74`** (`3.43`), EN Code `48.89` (`1.95`); C1b 7종 `T=0.0` EN Code **`56.37`** (`2.62`), Prose `51.90` (`1.95`), 자유 JSON `50.20` (`2.07`), JSON-G `43.92` (`3.22`), KO Struct `60.01` (`2.82`); `T=0.7` EN Code `43.75` (`1.87`) / Struct `42.06` (`2.25`) | `C=16` RAW `T=0.0`: Struct **`103.01`** steady / **`151.97`** overlap-dec (`noimma` `105.55/157.26`) · Code **`69.57`** steady / **`100.12`** overlap-dec *(C1b `70.77/102.93`)* | 4K/16K/32K PF C0(`785.9/1,132.3/1,225.7`) 대비 **`1.50× / 2.06× / 2.30×`**; RAW C0(`23.40`) 대비 **`1.43×`**; `CUPTI dropped=0` |
+| **`VX-DeepSeek-V4.1-Flash-1214-Uncensored-VTQ-T3`** *(W6 · 대형 MoE 오프로드)* | **VTQ-T3** (`32.1–35.1%` HBM3 슬롯 `[4,924–5,395/15,360]`, S3-FIFO HBM3 적중률 DSpark **`70.7%`** / RAW **`76.9%`** / `C=8` **`84.1%`** + `202.8 GB` Pinned-RAM Engram-FP8 + `6.06 GB` VRAM DSpark) | 4K: **`1,049.3`** / 16K: **`1,486.5`** / 32K: **`1,547.4`** *(C1b 기본 `pf_super=16384`, `next=223/340/223`; `mmap=1` 16K **`1,681.3`** / 32K **`1,664.6`**)* | `T=0.0` Struct: **`38.25`** (`484 ms`) / Code: **`23.52`** (`1,015 ms`) | `DSpark` (무손실, 자동 콜드 스틸 ON): C1b `T=0.0` EN Struct **`44.46`** (`E[τ]=6.35`), Code **`28.86`** (`4.70`), Prose **`30.56`** (`2.51`), 자유 JSON **`28.61`** (`4.88`), JSON-G **`31.63`** (`5.52`), KO Struct **`49.08`** (`6.35`), KO Code **`34.58`** (`6.05`); C0 `T=0.7` EN Struct `36.31` (`5.40`) / Code `24.03` (`3.79`) | `C=8` RAW `T=0.0`: Struct **`50.31`** steady / **`56.27`** overlap-dec (`2,504 ms`) · Code **`24.00`** steady / **`26.46`** overlap-dec (`5,126 ms`) | `DSpark` Struct **`+18.8%`**, Code **`+15.8%`**, KO Code **`+16.6%`** (C0 `37.43/24.92/29.65` 대비); `CUPTI dropped=0` |
 
 ### Blackwell (`sm_120a`) — 1x RTX 5060 Ti 16GB (180W, 386.6 GB/s GDDR7, PCIe 5.0 x8)
 
@@ -120,7 +122,7 @@
 
 ---
 
-## 4. 멀티-GPU 실물 검증 벤치마크 (5개 리그)
+## 4. 멀티-GPU 실물 검증 벤치마크 (6개 리그)
 
 ### Volta (`sm_70`) — 6x Tesla V100 SXM2 16GB (96 GiB HBM2, NV2 4-GPU + 2 PCIe, Dual EPYC 7452 1 TiB RAM)
 
@@ -155,6 +157,15 @@
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | **`DeepSeek-V4.1-Flash-1214`** | VTQ-T3 + Engram-FP8 (~402 GiB 100% In-Memory, swap=0) | 4K: `903.9` / 16K: `1,152.6` / 32K: `1,207.2` | mean `50.33` / max `59.52` (10p) | DSpark (Lossless): mean `70.59` / max `96.99`, E[τ] mean 5.36 / max 6.74 | — | 4K PF `477.2→903.9` (1.89×); RAW `20.80→50.33` (2.42×); Spec `19.96→70.59` (3.54×) |
 | **`NemoChonk-Flash-422B-Pruned`** | VTQ-mixed 140.69 GiB (~21% VRAM / ~79% RAM, swap=0) | 4K: `980.2` / 16K: `1,006.1` / 32K: `1,086.2` | mean `22.41` / max `26.36` (10p) | Native MTP (Lossless): mean `25.61` / max `42.73`, E[τ] mean 2.92 / max 3.85 | C=16 MTP steady `180.49` / overlap `204.47`; C=16 RAW steady `230.58` / overlap `244.02` | 4K PF `364.3→980.2` (2.69×); RAW `21.04→22.41` (1.07×); Spec `21.74→25.61` (1.18×) |
+
+### Hopper (`sm_90a`) — 2x NVIDIA H200 141GB HBM3e SXM5 NV18 (가용 HBM3e 279.6 GiB, GPU당 실측 4,028–4,033 GB/s, 700W/GPU, NvLinkP2P, Dual Xeon 8570 112c, 2,164 GB RAM, 100% 풀-VRAM Cycle 2)
+
+| 모델 | 양자화 및 메모리 배치 | 순수 프리필 (`tok/s`) | 무손실 RAW 디코드 (`T=0.0`, `tok/s`) | 무손실 투기 디코드 (`T=0.0` / `T=0.7`, `tok/s` & `E[τ]`) | 다중 사용자 서빙 (`T=0.0`, `tok/s`) | Cycle 1 → Cycle 2 수렴 |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **`NemoChonk-Flash-422B-Pruned-MXFP4`** *(W5 · 풀-VRAM Cycle 2)* | **MXFP4** (`TP+EP-2` NV18, **100.0% HBM3e** `[179.95/179.95 GB]` / MTP 포함 `185.94 GB`, `graph=on`, `ll8=nvlink`, `VX_M5_HOPPER_DENSE_F16=1`, `f16` KV) | 4K: **`6,023.7`** / 16K: **`6,235.8`** / 32K: **`6,103.9`** *(정확 `next=1095/1009/27602`, `super_chunk=8192`)* | EN Struct: **`115.33`** (`최소 TTFT 45 ms`) / EN Code: **`114.98`** (`66 ms`) | Native MTP (`depth=3`, `T=0.0`): C2 EN Struct **`166.72`** (`E[τ]=2.70`, `45 ms`), EN Code **`147.64`** (`2.44`, `66 ms`) *(C1 7종: KO Code `229.33` `E[τ]=4.62`, KO Struct `186.04`, EN Struct `178.89`, JSON-G `162.04`, `T=0.7` Code `138.72`)* | **무플래그 Auto-DP 우회 `C=16` RAW**: Struct **`578.54`** steady / **`642.69`** overlap-dec (`최소 TTFT 411 ms`) · Code **`479.58`** steady / **`538.09`** overlap-dec (`546 ms`) | PF C1(`5,770.4/5,970.4/5,853.1`) 대비 **`+4.3–4.4%`**; `C=16` Struct C1 TP+EP(`431.88/486.81`, `629 ms`) 대비 **`+34.0% / +32.0%`**·TTFT `-34.7%` (C1 자동-DP `168.75` 대비 **`3.81×`**); `CUPTI dropped=0` |
+| **`VX-DeepSeek-V4.1-Flash-1214-Uncensored-VTQ-T3`** *(W6 · 풀-VRAM Cycle 2)* | **VTQ-T3** (`TP+EP-2` NV18, **100.0% HBM3e** `15,360/15,360` 엑스퍼트, 콜드 `0` / H2D `0.00 GiB`, `lamport2=0ULP`, `pf_super=16384`, `PINNED_RAM` Engram-FP8 + `VRAM` DSpark) | 4K: **`6,241.0`** / 16K: **`7,920.9`** / 32K: **`8,227.0`** *(기본 `VX_HOPPER_DS41_MHC_TF32=0`, 정확 `next=223/685/4693`)* | EN Struct: **`130.00`** (`38 ms`) / EN Code: **`129.24`** (`68 ms`) *(`lamport2=0ULP`)* | `DSpark` (무손실, `P4B coop4` + `lamport2=0ULP`): `T=0.0` EN Struct **`320.41`** (`E[τ]=6.35`), Code **`228.55`** (`5.52`), Prose **`180.13`** (`3.10`), 자유 JSON **`260.56`** (`5.52`), JSON-G **`276.59`** (`5.77`), KO Struct **`322.38`** (`6.35`), KO Code **`305.03`** (`6.51`); `T=0.7` EN Struct **`295.26`** (`6.35`), Code **`276.85`** (`6.05`) | `C=8` RAW `T=0.0` *(배치 구현 이전 직렬 1-슬롯 `Ds41GpuKvSlab` 스왑)*: Struct **`80.14`** steady / **`81.10`** overlap-dec (`187 ms`) · Code **`77.68`** steady / **`79.15`** overlap-dec (`309 ms`) | 4K/16K/32K PF C1(`4,013.5/5,066.6/5,402.5`) 대비 **`+55.5% / +56.3% / +52.3%`**; `DSpark` Prose **`+22.0%`**, KO Code **`+18.5%`**, EN Struct **`+15.1%`**, `T=0.7` Code **`+14.4%`**; `CUPTI dropped=0` |
+
+> **DeepSeek-V4.1 (`ds41`) 진짜 멀티슬롯 연속 배칭 (`M = B` 상주 KV, 최대 `16`슬롯) — 실물 GPU 통제 A/B 검증 (`VX-DeepSeek-V4.1-Flash-1214-VTQ-T2`, `ctx=4096`, `T=0.0`, `PINNED_RAM` Engram-FP8)**: 위 `2× H200` Cycle 2 `C=8` 수치(`80.14 tok/s`)는 `forward_decode_batch` (`M = B`) 구현 이전의 직렬 1-슬롯 KV 스왑 경로에서 측정된 기록이며, `2× H200`에서의 신규 `M = B` 배치 재측정은 아직 미실측입니다. `4× Tesla V100-SXM2 16GB` (`sm_70`, PP-4, VRAM 상주 `37.4%` + CPU AVX2 오프로드) 통제 A/B 실측 결과: `C=1` **`30.14 tok/s`**, 구형 직렬 `C=8` (`VXDS_RESIDENT_KV_SLOTS=1`) **`29.09 tok/s`** (`0.97×`), 신규 진짜 `M = B` 배치 `C=4` **`61.60 tok/s`** (`2.04×`), `C=8` **`78.45 tok/s`** (**`C=1` 대비 `2.60×` / 구형 직렬 `C=8` 대비 `2.70×`**), `C=16` (`kv_slots=16`) **`80.40 tok/s`** (`C=1` `34.94` 대비 `2.30×`), 핀드 LRU 축출(`8`슬롯 / `4`상주) **`52.80 tok/s`** (`36.60` 대비 `1.44×`), `DSpark` `C=1` (`63.66`) → `C=4` 배치 (`61.38`) → `C=1` (`63.54`, 완전 일치 복귀)을 검증했으며, `2× V100` `TP+EP-2` (`lamport2=0ULP`, VRAM `13.9%`)에서도 `C=1` `32.27` → `C=8` 배치 **`51.01 tok/s`** (`1.58×`)를 확인했습니다.
 
 ### Blackwell (`sm_120a`) — 2x RTX 5090 64GB (575W/GPU, PCIe 5.0 x8, Core Ultra 9 285K, 187 GiB RAM)
 
@@ -195,18 +206,56 @@
 | Serve C=16 MTP Structured (steady) | **`1,194.81`** | `950.86` | **`+25.7%`** |
 | Serve C=16 MTP Structured (overlap decode) | **`1,282.02`** | `1,103.21` | **`+16.2%`** |
 
-### 5.4 Hopper `sm_90a` (1× H100 80GB SXM5): `VX-Qwen4-35B-A3B-KO-FITQ-3.4bpw` 무손실 `DFlash2-B16` EN/KO (`T=0.0` vs `T=0.7`)
+### 5.4 Hopper `sm_90a` (1× H100 80GB & 2× H200 141GB SXM5 NV18): Cycle 11b `DFlash2-B16`, 네이티브 `MXFP8` WGMMA 및 `2× H200` 풀-VRAM Cycle 2
 
-100% HBM3 `VX-Qwen4-35B-A3B-KO-FITQ-3.4bpw`(`13.27 GB` 엑스퍼트, `f16` KV, `CUPTI dropped=0`)에서 워밍업 제외 Best-of-2 실측:
+#### 5.4.1 `VX-Qwen4-35B-A3B-KO-FITQ-3.4bpw` 무손실 `DFlash2-B16` EN/KO (Cycle 11b & Cycle 10)
 
-| 프롬프트 세트 및 도메인 | `T=0.0` 처리량 (`tok/s`) | `T=0.0` `E[τ]` | `T=0.7` 처리량 (`tok/s`) | `T=0.7` `E[τ]` |
-| :--- | ---: | ---: | ---: | ---: |
-| `sparkDash` EN — Structured (`structured_c1.json`) | **`671.62`** | `9.07` | **`631.97`** | `9.07` |
-| `sparkDash` EN — Code (`code_c1.json`) | **`569.80`** | `7.94` | **`640.66`** | `9.77` |
-| `sparkDash` EN — Prose (`prose_c1.json`) | **`258.93`** | `2.23` | **`233.24`** | `2.19` |
-| `sparkDash-KO` KO — Structured (`structured_c1.json`) | **`630.33`** | `8.47` | **`590.91`** | `8.47` |
-| `sparkDash-KO` KO — Code (`code_c1.json`) | **`601.29`** | `7.94` | **`535.10`** | `7.26` |
-| `sparkDash-KO` KO — Prose (`prose_c1.json`) | **`249.13`** | `2.19` | **`188.33`** | `1.83` |
+100% HBM3 `VX-Qwen4-35B-A3B-KO-FITQ-3.4bpw`(`10,240` 엑스퍼트 `13.25 GB`, `f16` KV, 엄격 무손실 `--no-relax`, `CUPTI dropped=0`, `SW/HW Thermal Slowdown = 0 us`)에서 워밍업 제외 Best-of-2 실측:
+
+| 프롬프트 세트 및 도메인 | 사이클 | 온도 | 처리량 (`tok/s`) | `E[τ]` | 최소 TTFT |
+| :--- | :--- | :--- | ---: | ---: | ---: |
+| `sparkDash` EN — Structured (`structured_c1.json`) | **Cycle 11b** | `T=0.0` | **`826.55`** | `8.47` | `41 ms` |
+| `sparkDash` EN — Code (`code_c1.json`) | **Cycle 11b** | `T=0.0` | **`760.91`** | `8.47` | `67 ms` |
+| `sparkDash` EN — Grammar-Guided JSON (`json_guided_c1.json`) | **Cycle 11b** | `T=0.0` | **`529.51`** | `4.98` | `61 ms` |
+| `sparkDash-KO` KO — Structured (`structured_c1.json`) | **Cycle 11b** | `T=0.0` | **`817.51`** | `8.47` | `55 ms` |
+| `sparkDash` EN — Structured (`structured_c1.json`) | Cycle 10 | `T=0.7` | **`763.79`** | `8.47` | `43 ms` |
+| `sparkDash` EN — Code (`code_c1.json`) | Cycle 10 | `T=0.7` | **`673.92`** | `7.94` | `69 ms` |
+| `sparkDash` EN — Free JSON (`json_c1.json`) | Cycle 10 | `T=0.0` | **`394.99`** | `3.53` | `62 ms` |
+| `sparkDash` EN — Prose (`prose_c1.json`) | Cycle 10 | `T=0.0` | **`347.51`** | `2.29` | `46 ms` |
+| `sparkDash-KO` KO — Code (`code_c1.json`) | Cycle 10 | `T=0.0` | **`697.03`** | `7.94` | `91 ms` |
+| `sparkDash-KO` KO — Free JSON (`json_c1.json`) | Cycle 10 | `T=0.0` | **`528.37`** | `5.52` | `91 ms` |
+
+#### 5.4.2 네이티브 Hopper `MXFP8` WGMMA (`sm_90a`, Test 17 `gpu-kcheck` & `dense kcheck`)
+
+`1× NVIDIA H100 80GB HBM3 SXM5` 및 `2× NVIDIA H200 141GB HBM3e SXM5`에서 검증 완료 (`STL=0`, `vx gpu-kcheck --synthetic` 및 `vx dense kcheck` 모두 `0 failure(s)`):
+
+| 하드웨어 및 커널 타일 | 정합성 (`relL2` / `max_err`) | 종단 처리량 (`4096×5120×5120`) |
+| :--- | :--- | :--- |
+| **`1× H100 80GB SXM5` — `MXFP8` 네이티브 `128×128` & `128×256` FP8 WGMMA** (`1-CTA` 및 `2×1 Cluster`, `256×512×512`) | `relL2 = 2.59e-02`, `max_err = 3.26e-01` (`0 failures`) | **`667.0 TFLOPS` (`0.32 ms`)** *(`gpu-kcheck`; `dense kcheck` `667.3 TFLOPS`)* |
+| **`2× H200 141GB SXM5` — `MXFP8` 네이티브 `128×128` & `128×256` FP8 WGMMA** (`GPU 0 / GPU 1`, `c2_kcheck`) | `relL2 = 2.59e-02`, `max_err = 3.26e-01` (`0 failures`) | **`695.9 TFLOPS` (GPU 0) / `700.8 TFLOPS` (GPU 1) (`0.31 ms`)** |
+
+#### 5.4.3 `2× H200 141GB SXM5 NV18` 풀-VRAM Cycle 2: `DeepSeek-V4.1-Flash` (`DSpark`) 및 `NemoChonk-Flash-422B` (`C=16` Auto-DP 우회)
+
+**`VX-DeepSeek-V4.1-Flash-1214-Uncensored-VTQ-T3` (`100.0% HBM3e`, `15,360/15,360` 엑스퍼트, `lamport2=0ULP`, `P4B coop4`, 워밍업 제외 Best-of-2, `CUPTI dropped=0`)**:
+
+| 프롬프트 세트 및 도메인 (`DSpark` 무손실) | 온도 | Cycle 1 (`tok/s`) | Cycle 2 (`tok/s`) | `E[τ]` (C2) | 최소 TTFT (C2) | Cycle 1 → Cycle 2 |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: |
+| `sparkDash` EN — Structured (`structured_c1.json`) | `T=0.0` | `278.27` | **`320.41`** | `6.35` | `37 ms` | **`+15.1%`** |
+| `sparkDash` EN — Code (`code_c1.json`) | `T=0.0` | `255.84` | **`228.55`** | `5.52` | `69 ms` | `-10.7%` *(`E[τ] 5.64→5.52`)* |
+| `sparkDash` EN — Prose (`prose_c1.json`) | `T=0.0` | `147.66` | **`180.13`** | `3.10` | `42 ms` | **`+22.0%`** |
+| `sparkDash` EN — Free JSON (`json_c1.json`) | `T=0.0` | `239.65` | **`260.56`** | `5.52` | `65 ms` | **`+8.7%`** |
+| `sparkDash` EN — Grammar-Guided JSON (`json_guided_c1.json`) | `T=0.0` | — | **`276.59`** | `5.77` | `65 ms` | `100%` HBM3e |
+| `sparkDash-KO` KO — Structured (`structured_c1.json`) | `T=0.0` | `280.73` | **`322.38`** | `6.35` | `56 ms` | **`+14.8%`** |
+| `sparkDash-KO` KO — Code (`code_c1.json`) | `T=0.0` | `257.50` | **`305.03`** | `6.51` | `66 ms` | **`+18.5%`** |
+| `sparkDash` EN — Structured (`structured_c1.json`) | `T=0.7` | `276.32` | **`295.26`** | `6.35` | `41 ms` | **`+6.9%`** |
+| `sparkDash` EN — Code (`code_c1.json`) | `T=0.7` | `241.91` | **`276.85`** | `6.05` | `73 ms` | **`+14.4%`** |
+
+**`NemoChonk-Flash-422B-Pruned-MXFP4` (`2× H200 NV18`, `C=16` RAW `T=0.0`, 무플래그 Auto-DP 우회 + `VX_M5_HOPPER_DENSE_F16=1`, `CUPTI dropped=0`)**:
+
+| 워크로드 (`sparkDash` `C=16` RAW) | C1 자동-DP (2× 오프로드) | C1 명시적 `TP+EP-2` | **C2 무플래그 `TP+EP-2` + Dense FP16** | C2 vs. C1 `TP+EP-2` | C2 vs. C1 자동-DP |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| EN Structured (`steady / overlap-dec`, `최소 TTFT`) | `159.86 / 168.75` (`1,530 ms`) | `431.88 / 486.81` (`629 ms`) | **`578.54 / 642.69`** (**`411 ms`**) | **`+34.0% / +32.0%`** (TTFT `-34.7%`) | **`3.62× / 3.81×`** |
+| EN Code (`steady / overlap-dec`, `최소 TTFT`) | `96.35 / 103.80` (`2,232 ms`) | `376.67 / 427.73` (`767 ms`) | **`479.58 / 538.09`** (**`546 ms`**) | **`+27.3% / +25.8%`** (TTFT `-28.8%`) | **`4.98× / 5.18×`** |
 
 ### 5.5 Volta `sm_70` (Tesla V100): `FITQ 2.0` (`Muse-Glimmer-1.5-30B`) 물리 루프라인 진전
 
@@ -264,5 +313,126 @@
 | **`TXQ_T3.0`** (`PRMT` `W=8/SK=3`) | `3.67 GiB` | **`69.16`** / **`69.38`** (`+10.8%`) | **`2,067.6 / 1,472.9 / 1,051.5`** | **`564.30`** (`496.09`, `TTFT 32.9 ms`) |
 | **`TXQ_T2.0`** (`PRMT` `W=8/SK=3`) | `2.86 GiB` | **`75.03`** / **`75.24`** (`+16.4%`) | **`2,126.0 / 1,592.1 / 1,065.5`** | **`546.38`** (`481.12`, `TTFT 32.0 ms`) |
 
+### 5.7 XQ v3.0 (`XQ-Forge v3.0` + Volta 루프라인 런타임 및 72-블록 엔진 융합 Mixed-`VXQ`)
+
+모든 `XQ v3.0` 체크포인트는 **XQ v2.2와 100% 와이어 호환**됩니다(`VXQ v2.1` `80..92`, `ATXQ v2` `96..108`, `TXQ v1` `112..117`). 런타임 업그레이드에는 `k_vxq2_dp4a_m1_splitk_sm70`(`u8x4` `dp4a.u32.s32` + `sum_a` split-K, 스필 `0 B`), `k_txq_hmma_sm70`(`0x6000` 직결 `HMMA.884` `M=2..32`, 스필 `0 B`, 배치 `TXQ` `+45–59%`), 와이드 `k_rmsnorm_and_rot128_wide`(CTA당 워프 `8→32`, 행당 `1024` 스레드) + `M=1` 미사용 FP32/FP16 회전 출력 생략, `FlashAttn_Glob` Split-K 트리 리덕션(`C=16` `2.38×`), 40-GPU 실리콘 아틀라스 `sm_90a`/`sm_100a`/`sm_103a` 보강이 포함됩니다.
+
+#### 5.7.1 `Qwen3-8B` 0%-Overlap 4-Split OOD 품질 (`wt_test` + `ood_code` + `ood_en` + `ood_ko`, 교사 `Q8_0` PPL `9.740 / 3.115 / 8.124 / 6.235`, `Q8_0` LMH 본체 통제 비교)
+
+4개 테스트 스플릿과 0% 중복인 균형 멀티 도메인 캘리브레이션 청크로만 캘리브레이션 및 `200`스텝 Proximal Forward-KL 힐링(`prox_lambda=5e-3`) 수행(`KL` 및 `EAR`는 희소 교사 `Top-64 + 집계 잔여 꼬리` 기준으로 산출하며 `EAR`는 Top-64 + 집계 꼬리 상한):
+
+| 구성 (`Qwen3-8B`) | 실효 `bpw` | `wt_test` PPL / KL | `ood_code` PPL / KL / EAR | `ood_en` PPL / KL / EAR | `ood_ko` PPL / KL / EAR | **OOD-AVG KL (v2.2 대비)** | **OOD-AVG EAR** |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Wave 4 v2.2 `VXQ_T2.0` (기준선) | `2.125` | `10.481 / 0.1904` | — | — | — | `0.4716` | `0.7788` |
+| Wave 4 v2.2 `TXQ_T2.0` (기준선) | `2.008` | `10.635 / 0.1955` | — | — | — | `0.4690` | `0.7827` |
+| Wave 4 v2.2 `TXQ_T2.5` (기준선) | `2.508` | `10.071 / 0.1050` | — | — | — | `0.2469` | `0.8514` |
+| Wave 4 v2.2 `TXQ_T3.0` (기준선) | `3.008` | `9.835 / 0.0602` | — | — | — | `0.1382` | `0.8931` |
+| **`B8` `VXQ_T2.0` v3** (균일) | `2.125` | `11.399 / 0.2775` | `3.717 / 0.2774 / 0.8619` | `8.899 / 0.2071 / 0.8625` | `6.342 / 0.0905 / 0.9095` | **`0.1917`** (`-59.4%`) | **`0.8780`** |
+| **`B1` `TXQ_2.0` v3** (균일) | `2.008` | `11.223 / 0.2616` | `3.681 / 0.2633 / 0.8673` | `8.899 / 0.2002 / 0.8636` | `6.309 / 0.0883 / 0.9113` | **`0.1839`** (`-60.8%`) | **`0.8807`** |
+| **`B7` `TXQ_2.0` v3 혼합** (`min_ks=3`) | `2.008` | `11.230 / 0.2570` | `3.669 / 0.2582 / 0.8701` | `8.898 / 0.1966 / 0.8669` | `6.352 / 0.0851 / 0.9131` | **`0.1800`** (`-61.6%`) | **`0.8834`** |
+| **`B10` 72-블록 융합 Mixed-`VXQ` v3** | **`2.250`** | `11.255 / 0.2527` | `3.654 / 0.2567 / 0.8688` | `8.864 / 0.1866 / 0.8714` | **`6.359 / 0.0778 / 0.9166`** | **`0.1737`** (`-63.2%`) | **`0.8856`** |
+| **`B9` `TXQ_2.125` v3 혼합** (`min_ks=4`) | **`2.125`** | **`10.994 / 0.2259`** | **`3.618 / 0.2367 / 0.8769`** | **`8.730 / 0.1741 / 0.8748`** | **`6.315 / 0.0734 / 0.9194`** | **`0.1614`** (`-65.8%`) | **`0.8904`** |
+
+#### 5.7.2 단일 V100 실측 런타임 속도 (`Tesla V100-SXM2-16GB`, 100% Full-VRAM, Pure-AR `T=0.0`, `lossless=yes`, Best-of-3)
+
+범용 Dense CLI로 재현 가능합니다(참고: Dense `qwen3` 모델은 MoE용 `vx-prefill` 대신 합성 프롬프트 토큰·워밍업 제외 기준의 `vx dense run --prefill-only <L>`을 사용합니다):
+- `M=1` 디코드: `vx dense run <model.gguf> --devices 0 --no-drafter --no-vision --ctx 4096 --max-tokens 128 --temp 0.0 --reps 3 --prompt-file benchmarks/prompts/qwen4_35b/sparkdash/code_c1.json`
+- `C=16` 서빙: `vx dense bench-serve --model <model.gguf> --devices 0 --ctx 4096 --max-tokens 128 --concurrency 16 --prompt-file benchmarks/prompts/qwen4_35b/sparkdash/code_c16.json`
+- `4K / 16K / 32K` 순수 프리필(합성 프롬프트 토큰, 워밍업 제외 Best-of-3): `vx dense run <model.gguf> --devices 0 --no-drafter --no-vision --ctx $((L+64)) --prefill-only $L --reps 3` (`L ∈ {4096, 16384, 32768}`)
+
+| 구성 (`Qwen3-8B` + 별도 표기 외 `VXQ_T4F` LMHead) | GGUF 용량 | `M=1` 디코드 (`tok/s`) | `C=16` 서빙 (`agg / pure_dec`, `TTFT`) | `4K / 16K / 32K` 순수 프리필 (`tok/s`) |
+| :--- | ---: | ---: | ---: | ---: |
+| **`B8` `VXQ_T2.0` v3 + `VXQ_T4F` LMH** (균일 융합) | `2.640 GiB` | **`202.18`** | **`1,012.76 / 1,161.38`** (`20.7 ms`) | `3,594.2 / 2,509.2 / 1,823.4` |
+| **`B10` 72-블록 융합 Mixed-`VXQ` `2.25` + `VXQ_T4F` LMH** | **`2.740 GiB`** | **`196.48`** | **`964.12 / 1,130.07`** (`20.0 ms`) | **`3,737.7 / 2,634.9 / 1,892.1`** |
+| **`B10` 72-블록 융합 Mixed-`VXQ` `2.25` + `Q8_0` LMH** | `3.057 GiB` | **`182.96`** | **`842.44 / 964.48`** (`20.3 ms`) | — |
+| **`B9` Mixed-`TXQ` `2.125` (5티어) + `VXQ_T4F` LMH** | `2.639 GiB` | **`145.49`** | **`799.63 / 850.68`** | `3,607.5 / 2,563.2` (`4K / 16K`) |
+| **`B7` Mixed-`TXQ` `2.0` (6티어) + `VXQ_T4F` LMH** | `2.544 GiB` | **`141.54`** | **`791.11 / 841.90`** | `3,510.5` (`4K`) |
+
+### 5.8 XQ v4.0 (`XQ-Forge v4.0` + 무배리어 4-워프 `dp4a`, 1-런치 `FlashAttn+Rot128`, 144-블록 디커플링 Mixed-`VXQ`)
+
+모든 `XQ v4.0` 체크포인트는 **XQ v2.2 / v3.0과 100% 와이어 호환**됩니다(`VXQ v2.1` `80..92`, `ATXQ v2` `96..108`, `TXQ v1` `112..117`). 런타임 업그레이드에는 무배리어 4-워프 `k_vxq2_dp4a_m1_4warp_sm70`(`REG:40, LOCAL:0`, `N > 8192`) 및 `k_atxq_dp4a_m1_4warp`(`dp4a.u32.s32` + `-kCtrF*sum_a`, 전 `cc_maj >= 7` 해금), 1-런치 32-워프 융합 `k_flash_tree_attention_d128_rot128_m1<KV_INT8, 32>`(`REG:43/45, LOCAL:0`), VRAM 상주 레이어 144-블록 디커플링 `wo`/`ffn_down` 혼합 정밀도 융합(추가 런치 `0`회)이 포함됩니다. Tesla V100(`sm_70`)과 GeForce RTX 3060(`sm_86`, MSVC 19.44 `/W4 /WX` + CUDA 12.9) 양쪽에서 `axd_kcheck` **`24/24` PASS (`0` 실패)**를 확인했습니다.
+
+#### 5.8.1 `Qwen3-8B` 0%-Overlap 4-Split OOD 품질 (`XQ-Forge v4.0`, `240`스텝 Proximal Forward-KL, `Q8_0` LMH 본체 통제 비교)
+
+| 구성 (`Qwen3-8B`) | 실효 `bpw` | `wt_test` PPL / KL | `ood_code` PPL / KL / EAR | `ood_en` PPL / KL / EAR | `ood_ko` PPL / KL / EAR | **OOD-AVG KL (v2.2 / v3 대비)** | **OOD-AVG EAR** |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **`V4_A2` `VXQ_T2.0` v4.0** (균일, `+0 B`) | `2.125` | **`11.359 / 0.2662`** | **`3.727 / 0.2696 / 0.8653`** | **`8.966 / 0.2011 / 0.8652`** | **`6.347 / 0.0859 / 0.9121`** | **`0.1855`** (`-60.7%` / `-3.2%`) | **`0.8809`** |
+| **`V4_B2` 144-블록 융합 Mixed-`VXQ` v4.0** (`min=T2.0`) | **`2.250`** | **`11.219 / 0.2456`** | **`3.663 / 0.2519 / 0.8701`** | **`8.865 / 0.1848 / 0.8724`** | **`6.311 / 0.0770 / 0.9178`** | **`0.1712`** (`-63.7%` / `-1.4%`) | **`0.8868`** |
+| **`V4_C2` Mixed-`TXQ` `2.125` v4.0** (`min_ks=4`, `+0 B`) | **`2.125`** | **`11.043 / 0.2251`** | **`3.606 / 0.2338 / 0.8777`** | **`8.817 / 0.1727 / 0.8775`** | **`6.286 / 0.0699 / 0.9211`** | **`0.1588`** (`-66.1%` / `-1.6%`) | **`0.8921`** |
+
+#### 5.8.2 실제 실리콘 런타임 속도 (`Tesla V100-SXM2-16GB` & `RTX 3060 12GB`, 100% Full-VRAM, Pure-AR `T=0.0`, `lossless=yes`, Best-of-3)
+
+**Volta `sm_70` (`Tesla V100-SXM2-16GB`, `Qwen3-8B`, `sparkDash` / `sparkDash-KO` `code_c1` & `code_c16`, `--prefill-only`)**:
+
+| 구성 (`Qwen3-8B`) | GGUF 용량 | `M=1` 디코드 EN / KO (`tok/s`) | `C=16` 서빙 (`agg / pure_dec`, `TTFT`) | `4K / 16K / 32K` 순수 프리필 (`tok/s`) |
+| :--- | ---: | ---: | ---: | ---: |
+| **`V4_A2` `VXQ_T2.0` v4.0 + `VXQ_T4F` LMH** | `2.640 GiB` | **`232.83 / 231.24`** (v3 대비 `+15.2%`) | **`1,002.01 / 1,180.77`** (`20.2 ms`) | **`3,760.5 / 2,642.2 / 1,896.7`** |
+| **`V4_A2` `VXQ_T2.0` v4.0 + `Q8_0` LMH** | `2.957 GiB` | **`214.45 / 212.36`** | **`857.81 / 983.56`** (`20.1 ms`) | — |
+| **`V4_B2` 144-블록 융합 Mixed-`VXQ` `2.25` + `VXQ_T4F` LMH** | **`2.741 GiB`** | **`222.61 / 221.23`** (v3 대비 `+13.3%`) | **`977.51 / 1,149.39`** (`20.4 ms`) | **`3,711.7 / 2,583.9 / 1,881.6`** |
+| **`V4_B2` 144-블록 융합 Mixed-`VXQ` `2.25` + `Q8_0` LMH** | `3.058 GiB` | **`204.41 / 203.22`** (v3 대비 `+11.7%`) | **`843.67 / 967.31`** (`20.4 ms`) | — |
+| **`V4_C2` Mixed-`TXQ` `2.125` + `VXQ_T4F` LMH** | `2.639 GiB` | **`155.10 / 154.71`** (v3 대비 `+6.6%`) | **`796.47 / 900.58`** (`19.7 ms`) | **`3,628.0 / 2,581.7 / 1,862.1`** |
+| **`V4_C2` Mixed-`TXQ` `2.125` + `Q8_0` LMH** | `2.956 GiB` | **`147.77 / 146.89`** | **`703.41 / 783.17`** (`19.8 ms`) | — |
+
+**Ampere `sm_86` (`NVIDIA GeForce RTX 3060 12GB`, Windows 11 WDDM, MSVC 19.44 `/W4 /WX` + CUDA 12.9, `gemma4-12b`)**:
+- `VXQ_T2`: `65.92 → 69.46 tok/s` (`+5.4%`) · `ATXQ_T2`: `67.47 → 67.97 tok/s` (`+0.7%`).
+
+### 5.9 XQ v4.0 소비자 Ampere(`sm_86`), 네이티브 `XQ-KV v2`, 176B MoE `VXQ_T2.0` 실전 검증
+
+모든 변경 사항은 Linux 7-아키텍처 CUDA(`-Werror`, `sm_70;75;80;86;89;90a;120a`)와 Windows 11 MSVC 19.44(`/W4 /WX` + CUDA 12.9 `sm_86`) 양쪽에서 경고 `0`건 · 오류 `0`건으로 빌드되었으며, `Tesla V100-SXM2-16GB`(`sm_70`) `AXD_KCHECK_ONLY_XQ=1 vx dense kcheck` **`35/35` PASS(`0` 실패)** 및 `GeForce RTX 3060 12GB`(`sm_86`) 전체 `vx.exe dense kcheck --device 0` 스위트 **`0` 실패**를 확인했습니다(`VXQ_T2 M=64` IMMA 정합성 `pf_KL=1.25e-05`, `XQ-KV v2` `scalar_cos=1.000000` / `wmma_cos=1.000000`, `code_byte_diffs=0`, `2L E2E Tree+Commit+BatchedPrefill+C=2` `c2_iso_KL=0.00e+00` 포함).
+
+#### 5.9.1 소비자 Ampere `sm_86` 4종 `XQ v4.0` 런타임 및 직결 `INT8 IMMA` 프리필 (`GeForce RTX 3060 12GB`)
+
+하드웨어 및 측정 조건: `NVIDIA GeForce RTX 3060 12GB`(`sm_86`, 28 SMs, GDDR6 실측 읽기 `339.2 GB/s`, Windows 11 WDDM, 실사용 VRAM 가드 `5.25 GiB`), `Qwen3-8B XQ v4.0`, `INT8 KV`(`M=1` `ctx=4096` / `max-tokens=128`; `C=16` `ctx=1024` / `max-tokens=64`), `sparkDash` / `sparkDash-KO` `code_c1` & `code_c16`, Pure-AR `T=0.0`, `lossless=yes`, Best-of-3. `sm_75+` 직결 `VXQ` `INT8 IMMA` 프리필(가중치 SMEM `0 B`, 스필 `0`) 해금으로 `V4_A2 VXQ_T2.0` `4K` 순수 프리필이 **`9.92×`**(`208.5 → 2,067.3 tok/s`) 상승했습니다.
+
+| 구성 (`Qwen3-8B XQ v4.0`, `RTX 3060 12GB`) | GGUF 용량 | `M=1` 디코드 EN / KO (`tok/s`) | `C=16 ctx=1024` (`agg / pure_dec`, `TTFT`) | `4K / 16K` 순수 프리필 (`tok/s`) |
+| :--- | ---: | ---: | ---: | ---: |
+| **`V4_A2` `VXQ_T2.0` + `VXQ_T4F` LMH** | `2.640 GiB` | **`113.64`** (`114.19` FP16 KV) / `104.86` | `501.78 / 669.02` (`33.4 ms`) | **`2,067.3 / 1,557.0`** (`208.5` 대비 `9.92×`) |
+| **`ATXQ_T2.0` + `ATXQ_T4F` LMH** | `2.640 GiB` | `105.97` / `104.74` | **`689.89 / 972.69`** (`27.6 ms`, `+45.4%`) | **`2,345.1 / 1,716.5`** (`+13.4% / +10.2%`) |
+| **`V4_B2` 144-블록 Mixed-`VXQ` `2.25` + `VXQ_T4F` LMH** | `2.741 GiB` | `108.34` / **`107.01`** | `522.09 / 698.60` (`32.4 ms`) | **`2,039.1 / 1,558.1`** (`32K`: `1,175.7`*) |
+| **`V4_C2` Mixed-`TXQ` `2.125` + `VXQ_T4F` LMH** | `2.639 GiB` | `78.99` / `76.25` | `547.60 / 734.19` (`31.0 ms`) | **`2,124.8 / 1,577.6`** |
+
+*\*`V4_B2` `32K` 순수 프리필(`ctx=32832`, `INT8 KV`, `4.67 / 5.28 GiB` VRAM)은 Best-of-2 측정치입니다(`4K / 16K / 32K = 2,074.5 / 1,557.9 / 1,175.7 tok/s`).*
+
+#### 5.9.2 네이티브 `XQ-KV v2` (`--kv-mode xq2 | xq3 | xq4`) 실물 실리콘 속도 및 VRAM 압축 (`Qwen3-8B V4_B2`)
+
+`XQ-KV v2`는 온라인 평균 중심화 직교 `R_128`(`H_128 * D_s`) 회전, 구면 Beta Lloyd-Max(`2/3/4`-bit), 1-bit 비편향 QJL(`128`차원 K+V 헤드당 `86 / 118 / 150 B` vs. `FP16` `512 B` = `-83.2% / -77.0% / -70.7%`)을 적용하며, 1-사이클 `SHFL.IDX` 워프 레지스터 중심점 LUT, Warp-0 호이스팅 `q_rot/sq`, 병합 KV 로드, 배치 프리필(`k_xq_kv2_compute_head_means_batch`), 범용 Anti-Stagger 버스트 병합, 그리고 `sm_70..sm_120a` 공용 Tensor-Core `WMMA` FlashPrefill(`k_flash_prefill_xq_kv2_wmma`, 정확한 QJL 대칭 직교 수반항등식 `sq^T s_k = q_rot^T (D (H s_k))`, SMEM `29.25 KiB`, `wmma_cos = 1.000000`)으로 가속됩니다.
+
+**Volta `sm_70` (`Tesla V100-SXM2-16GB`, 100% 유휴 GPU, `Qwen3-8B V4_B2`, `sparkDash code_c1` `max-tokens=128` & `code_c16` `max-tokens=64`, Pure-AR `T=0.0`, `lossless=yes`, Best-of-3; `FP16/INT8` 프리필 Best-of-2, `XQ-KV` WMMA 프리필 Best-of-3)**:
+
+| KV 모드 (`128-d K+V 바이트`) | `M=1` KV (`ctx=4096`) | `M=1` 디코드 (`tok/s`) | `C=16 ctx=4096` KV (`65,536` tok) | `C=16 ctx=4096` (`agg / pure_dec`, `TTFT`) | `4K / 16K / 32K` 프리필 (`tok/s`, `ctx=32832` KV) |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| `FP16` (`512 B`, `0%`) | `581.6 MiB` | `228.14` | `9,306.0 MiB` | `856.42 / 1,143.84` (`19.6 ms`) | `3,686.8 / 2,583.7 / 1,876.7` (`4,622.6 MiB`) |
+| `INT8` (`256 B`, `-48.4%`) | `299.9 MiB` | `217.73` | `4,798.4 MiB` | `865.91 / 1,159.14` (`19.6 ms`) | `3,655.9 / 2,554.6 / 1,854.8` (`2,383.5 MiB`) |
+| `FP4` (`136 B`, `-71.9%`) | `163.6 MiB` | `164.34` | `2,617.3 MiB` | `378.72 / 1,063.56` (`109.7 ms`) | — |
+| **`XQ-KV4`** (`150 B`, **`-70.7%`**) | `170.4 MiB` | **`185.86`** (`+60.5%`†) | `2,726.4 MiB` (`-6.34 GiB`) | **`790.30 / 1,068.99`** (`21.8 ms`) | **`2,694.2 / 1,400.1 / 842.3`** (`1,354.3 MiB`) |
+| **`XQ-KV3`** (`118 B`, **`-77.0%`**) | `134.0 MiB` | **`185.13`** (`+30.6%`†) | `2,144.7 MiB` (`-6.91 GiB`) | **`784.69 / 1,054.36`** (`21.6 ms`) | **`2,609.9 / 1,324.5 / 764.9`** (`1,065.4 MiB`) |
+| **`XQ-KV2`** (`86 B`, **`-83.2%`**) | **`97.7 MiB`** | **`188.86`** (`+13.6%`†) | **`1,563.1 MiB`** (`-7.47 GiB`) | **`800.70 / 1,085.84`** (`21.7 ms`, FP16의 `95.0%`) | **`2,699.7 / 1,348.6 / 785.2`** (`776.5 MiB`) |
+
+*†동일 `V4_B2` 체크포인트 기준 `SHFL.IDX` 최적화 전(`115.77 / 141.76 / 166.29 tok/s`) 대비 `M=1` 상승폭. `C=16`은 배치 프리필·Anti-Stagger 적용 전(`362.47 / 357.43 / 365.48` agg; `394.78 / 388.80 / 398.05` pure dec; `111.0 / 111.7 / 110.5 ms` TTFT) 대비 **총처리량 `2.18–2.20×`**, **순수 디코드 `2.71–2.73×`**, **TTFT `5.1×` 단축**.*
+
+**Ampere `sm_86` (`NVIDIA GeForce RTX 3060 12GB`, 데스크톱 `5.27 GiB` 실사용 VRAM 가드, `Qwen3-8B V4_B2`, `sparkDash code_c1 / code_c16` `max-tokens=64`, Pure-AR `T=0.0`, `lossless=yes`, Best-of-3; `4K/16K/32K` 프리필 Best-of-2)**:
+
+| KV 모드 | `M=1` 디코드 (`ctx=4096`) | `C=16 ctx=4096` (`5.27 GiB` VRAM 예산) | `C=16 ctx=1024` (`agg / pure_dec`, `TTFT`) | `4K / 16K / 32K` 프리필 (`ctx=32832`, 총 VRAM) |
+| :--- | ---: | ---: | ---: | ---: |
+| `FP16` | `111.51` | **OOM** (`요구 >= 9.57 GiB`) | — | **OOM** (`4,622.6 MiB` KV, 어텐션 `10/36`층만 적재) |
+| `INT8` | `109.98` | **OOM** (`4,798.4 MiB` KV, 어텐션 `9/36`층만 적재) | `522.09 / 698.60` (`32.4 ms`, `3.67 GiB`) | `2,074.5 / 1,557.9 / 1,175.7` (`4.67 GiB`) |
+| `FP4` | `102.55` | `418.36 / 633.16` (`53.4 ms`, `5.02 GiB`) | `415.16 / 621.96` (`52.8 ms`, `3.12 GiB`) | — |
+| **`XQ-KV4`** | **`100.69`** | **`458.64 / 626.77`** (`37.7 ms`, `5.13 GiB`) | `451.84 / 627.61` (`39.9 ms`, `3.15 GiB`) | `1,348.3 / 588.3 / 335.7` (`3.66 GiB`) |
+| **`XQ-KV3`** | **`104.27`** | **`447.48 / 618.62`** (`39.8 ms`, `4.56 GiB`) | `446.53 / 614.11` (`39.5 ms`, `3.00 GiB`) | `1,331.6 / 583.9 / 334.6` (`3.38 GiB`) |
+| **`XQ-KV2`** | **`104.57`** (INT8의 `95.1%`) | **`458.17 / 633.51`** (`38.9 ms`, **`3.99 GiB`**, `1.28 GiB` 여유) | **`459.37 / 636.89`** (`39.2 ms`, `2.86 GiB`) | `1,327.7 / 582.9 / 333.7` (`3.10 GiB`) |
+
+#### 5.9.3 초대형 176B MoE `VXQ_T2.0` 파일럿 및 AVX2 INT8 CPU 오프로드 (`Qwen3.8-Flash-Next`, 48L × 512 익스퍼트)
+
+`Qwen3.8-Flash-Next`(176B MoE)의 전체 라우팅 익스퍼트 `24,576`개(`48 × 512`)를 `VXQ_T2.0`(`2.125 bpw`, 힐링 없음)로 양자화하면 익스퍼트 가중치가 **`4.0×`** 압축되어(`128.35 GB` `Q8_0` → **`32.09 GB`** `VXQ_T2.0`) **`3× Tesla V100-SXM2-16GB`(`48 GB` VRAM) 100% Full-VRAM 실행(미스 `0`건)**이 가능하며, 단일 GPU RAM 오프로드 환경에서도 새로 해금된 AVX2 INT8 `VXQ`/`ATXQ` CPU 레인(`VX_FITQ_CPU_I8=1`)을 활용할 수 있습니다(`sparkDash` / `sparkDash-KO` `code_c1` & `code_c16`, `--gen 64`, `T=0.0`):
+
+| 구성 (`Qwen3.8-Flash-Next` 176B MoE, `sparkDash` / `sparkDash-KO`) | 익스퍼트 적재 / 히트율 | Cold 64-tok (`tok/s`) | Warm Bench (`tok/s`) | 비고 |
+| :--- | :--- | ---: | ---: | :--- |
+| `Q8_0` 교사 기준선 (`3× V100 16GB --gpu-mode pp`, 익스퍼트 `128.35 GB`) | VRAM `7,654` + RAM `16,922` (`0.8610`) | `8.01` (EN) | `32.62` | `load 2,051.6 s`; 익스퍼트 용량 `4.0×` |
+| `VXQ_T2.0` `1× V100 16GB` + EPYC RAM (`FP32` CPU 활성, `int8 0/467`) | VRAM `8,220` + RAM `16,356` (`0.9496`) | `39.33` (EN) | `50.01` | `VX_FITQ_CPU_I8` 적용 전 기준선 (익스퍼트 `32.09 GB`) |
+| **`VXQ_T2.0` `1× V100 16GB` + EPYC RAM (`VX_FITQ_CPU_I8=1`, `int8 5/5`)** | VRAM `8,220` + RAM `16,356` (`0.9503`) | **`44.98`** (EN, **`+14.4%`**, `Q8_0` 대비 `5.62×`) | **`51.01`** | 64토큰 출력 `3× V100` Full-VRAM과 **100% 비트 일치** |
+| **`VXQ_T2.0` `3× V100 16GB` Hybrid (`PP[0,17) -> TP-EP-2[17,48)`)** | **`24,576 / 24,576` VRAM (`1.0000`, 미스 `0`)** | **`73.66`** (EN, `Q8_0` 대비 **`9.20×`**) / `60.39` (KO) | **`74.79`** / `54.53` | `M=1` 최고속 3-GPU 배치 |
+| **`VXQ_T2.0` `3× V100 16GB` Pure PP (`--gpu-mode pp`, `M=1`)** | **`24,576 / 24,576` VRAM (`1.0000`, 미스 `0`)** | **`62.55`** (EN, `Q8_0` 대비 **`7.81×`**) / **`62.64`** (KO) | **`63.18`** / **`62.53`** | `load 65.8 s`(`31.2×` 단축); GPU당 `3.60–4.29 GB` 여유; `Q8_0` 교사와 Python 본문 **51/51 연속 토큰 동일** |
+| **`VXQ_T2.0` `3× V100 16GB` Pure PP (`--gpu-mode pp`, `C=16` EN `code_c16`)** | **`24,576 / 24,576` VRAM (`1.0000`, 미스 `0`)** | **`181.82`** (`921` tok / `5.066 s`) | — | 스필 발생 hybrid(`12.34 tok/s`) 대비 **`14.7×`**; GPU당 `2.90–3.83 GB` 여유 VRAM |
+
 > [!NOTE]
-> 위 모든 수치는 13개 실물 리그 / 14개 프로필(`v1.1.0` H100 80GB SXM5 Cycle 5 최종, V100 FITQ 2.0 루프라인, 검증된 XQ v2.2 실물 실리콘 로그 포함)의 검증된 캠페인 로그에서 1:1 원문 그대로 기록된 CUDAXceed 자체 독립 실측 데이터입니다.
+> 위 모든 수치는 14개 실물 리그 / 15개 프로필(`v1.1.0` H100 80GB SXM5 Cycle 11b + 대형 MoE W5–W6 오프로드, `2× H200 141GB SXM5 NV18` 풀-VRAM Cycle 2 + 네이티브 `MXFP8` WGMMA `667.0–700.8 TFLOPS`, V100 FITQ 2.0 루프라인, 검증된 XQ v2.2 / v3.0 / v4.0 / XQ-KV v2 / 176B MoE 실물 실리콘 로그 포함)의 검증된 캠페인 로그에서 1:1 원문 그대로 기록된 CUDAXceed 자체 독립 실측 데이터입니다.
