@@ -840,6 +840,7 @@ class Mistral5GpuBackend final : public serve::Backend {
       }
       notes += std::format("mistral5: vision encoder auto-discovery skipped ({})\n", e.what());
     }
+    publish_engine_state_locked();
   }
 
   const serve::BackendInfo& info() const override { return info_; }
@@ -909,6 +910,8 @@ class Mistral5GpuBackend final : public serve::Backend {
 
   void prefill(std::vector<serve::PrefillItem>& items) override {
     std::lock_guard<std::mutex> lk(mu_);
+    bool st_dirty = false;
+    StatsSyncGuard stats_sync{*this, st_dirty};
     if (!eng_) fail("mistral5: backend is sleeping");
     const double t0 = now_sec();
     for (auto& it : items) {
@@ -920,6 +923,7 @@ class Mistral5GpuBackend final : public serve::Backend {
           slot_spec_pol_[static_cast<size_t>(it.slot)].reset_request();
         }
       }
+      st_dirty = true;
       try {
         eng_->prefill(it.slot, it.tokens, it.want_logits, it.want_logits ? &it.logits : nullptr,
                       nullptr, false, nullptr, it.cancel_fn,
@@ -938,11 +942,16 @@ class Mistral5GpuBackend final : public serve::Backend {
       append_slot_hist(it.slot, it.tokens.data(), it.tokens.size());
       st_.prefill_tokens += it.tokens.size();
     }
+    st_dirty = true;
     st_.prefill_ms += (now_sec() - t0) * 1e3;
+    sync_cached_stats_locked();
+    st_dirty = false;
   }
 
   void decode(std::vector<serve::DecodeItem>& items) override {
     std::lock_guard<std::mutex> lk(mu_);
+    bool st_dirty = false;
+    StatsSyncGuard stats_sync{*this, st_dirty};
     if (items.empty()) return;
     if (!eng_) fail("mistral5: backend is sleeping");
     const double t0 = now_sec();
@@ -1126,6 +1135,7 @@ class Mistral5GpuBackend final : public serve::Backend {
         }
         StepOut so;
         const double t_ar0 = now_sec();
+        st_dirty = true;
         try {
           eng_->decode_batch(rows, so);
         } catch (const DeviceFaultError&) {
@@ -1200,6 +1210,7 @@ class Mistral5GpuBackend final : public serve::Backend {
           }
         }
       }
+      st_dirty = true;
       st_.decode_rows += plain_idx.size();
     }
 
@@ -1440,6 +1451,7 @@ class Mistral5GpuBackend final : public serve::Backend {
               std::vector<int32_t> d_argmax;
               std::vector<float> d_conf;
               const double td0 = now_sec();
+              st_dirty = true;
               try {
                 eng_->mtp_draft_batch_shaped(d_slots, d_toks, step == 0, batch_topk, d_shapes, d_tk, d_argmax,
                                              any_want_conf ? &d_conf : nullptr);
@@ -1479,6 +1491,7 @@ class Mistral5GpuBackend final : public serve::Backend {
           std::vector<int32_t> d_argmax;
           std::vector<float> d_conf;
           const double td0 = now_sec();
+          st_dirty = true;
           try {
             eng_->mtp_draft_batch(d_slots, d_toks, step == 0, any_want_lg, d_logits, d_argmax,
                                   any_want_conf ? &d_conf : nullptr);
@@ -1604,6 +1617,7 @@ class Mistral5GpuBackend final : public serve::Backend {
           const bool want_lp = (it.want_top_logprobs >= 0);
           vin[k].tokens.reserve(trees[k].nodes.size());
           for (const auto& nd : trees[k].nodes) vin[k].tokens.push_back(nd.token);
+          st_dirty = true;
           st_.decode_rows += vin[k].tokens.size();
 
           int vtk = 0;
@@ -1681,6 +1695,7 @@ class Mistral5GpuBackend final : public serve::Backend {
 
         std::vector<ChainVerifyOut> vout;
         const double t_ver0 = now_sec();
+        st_dirty = true;
         try {
           eng_->verify_chains(vin, vout);
         } catch (const DeviceFaultError&) {
@@ -1950,6 +1965,7 @@ class Mistral5GpuBackend final : public serve::Backend {
             commits[k].n_accept_total = 1;
           }
         }
+        st_dirty = true;
         try {
           eng_->commit_chains(commits);
         } catch (const DeviceFaultError&) {
@@ -1967,11 +1983,14 @@ class Mistral5GpuBackend final : public serve::Backend {
       }
     }
 
+    st_dirty = true;
     st_.windows += 1;
     st_.decode_ms += (now_sec() - t0) * 1e3;
     const EngineStats es = eng_->stats();
     st_.misses = es.expert_misses;
     st_.miss_bytes = es.expert_miss_bytes;
+    sync_cached_stats_locked(&es);
+    st_dirty = false;
   }
 
   serve::SnapshotId snapshot(int slot) override {
@@ -1985,6 +2004,7 @@ class Mistral5GpuBackend final : public serve::Backend {
       }
       st_.snapshots += 1;
       st_.snapshot_ms += (now_sec() - t0) * 1e3;
+      sync_cached_stats_locked();
     }
     return id;
   }
@@ -2007,6 +2027,7 @@ class Mistral5GpuBackend final : public serve::Backend {
       }
       st_.restores += 1;
       st_.restore_ms += (now_sec() - t0) * 1e3;
+      sync_cached_stats_locked();
     }
     return ok;
   }
@@ -2023,13 +2044,17 @@ class Mistral5GpuBackend final : public serve::Backend {
   }
 
   serve::BackendStats stats() const override {
-    std::lock_guard<std::mutex> lk(mu_);
-    return st_;
+    std::lock_guard<std::mutex> lk(stat_mu_);
+    return cached_st_;
   }
 
   bool embed(const std::vector<int32_t>& tokens, std::vector<float>& out) override {
     std::lock_guard<std::mutex> lk(mu_);
+    bool st_dirty = false;
+    StatsSyncGuard stats_sync{*this, st_dirty};
     if (!eng_) fail("mistral5: backend is sleeping");
+    // The engine publishes prefill stats before copying the embedding output.
+    st_dirty = true;
     try {
       eng_->embed(tokens, out);
     } catch (const DeviceFaultError&) {
@@ -2043,6 +2068,8 @@ class Mistral5GpuBackend final : public serve::Backend {
     } catch (const std::runtime_error& e) {
       rethrow_m5_classified_error(-1, "embed", e);
     }
+    sync_cached_stats_locked();
+    st_dirty = false;
     return true;
   }
 
@@ -2053,6 +2080,10 @@ class Mistral5GpuBackend final : public serve::Backend {
     eng_.reset();
     snap_hist_.clear();
     for (auto& h : slot_hist_) h.clear();
+    {
+      std::lock_guard<std::mutex> stat_lk(stat_mu_);
+      sleeping_.store(true, std::memory_order_release);
+    }
     return true;
   }
 
@@ -2060,38 +2091,80 @@ class Mistral5GpuBackend final : public serve::Backend {
     std::lock_guard<std::mutex> lk(mu_);
     if (eng_) return true;
     eng_ = std::make_unique<Mistral5Engine>(*mf_, mb_, cfg_);
+    publish_engine_state_locked();
     return true;
   }
 
   bool sleeping() const override {
-    std::lock_guard<std::mutex> lk(mu_);
-    return eng_ == nullptr;
+    return sleeping_.load(std::memory_order_acquire);
   }
 
   std::string status_json() const override {
-    std::lock_guard<std::mutex> lk(mu_);
-    if (!eng_) {
+    if (sleeping_.load(std::memory_order_acquire)) {
       return "{\"arch\":\"mistral5\",\"sleeping\":true}";
     }
-    const EngineStats es = eng_->stats();
+    EngineStats es{};
+    CachedEngineInfo ei{};
+    {
+      std::lock_guard<std::mutex> lk(stat_mu_);
+      if (sleeping_.load(std::memory_order_relaxed)) {
+        return "{\"arch\":\"mistral5\",\"sleeping\":true}";
+      }
+      es = cached_es_;
+      ei = cached_ei_;
+    }
     const double etau = es.mtp_windows > 0
                             ? 1.0 + static_cast<double>(es.mtp_accepted) / static_cast<double>(es.mtp_windows)
                             : 1.0;
     return std::format(
         "{{\"arch\":\"mistral5\",\"world\":{},\"p2p\":{},\"offloading\":{},\"expert_residency\":{:.4f},"
         "\"mtp\":{},\"mtp_depth\":{},\"mtp_etau\":{:.3f},\"prefill_tokens\":{},\"decode_tokens\":{}}}",
-        info_.tp_ep ? eng_->info().world_size : 1,
-        eng_->info().p2p_nvlink ? "true" : "false",
+        info_.tp_ep ? ei.world_size : 1,
+        ei.p2p_nvlink ? "true" : "false",
         info_.offloading ? "true" : "false",
         info_.expert_residency,
         info_.drafter ? "true" : "false",
-        eng_->info().mtp_depth,
+        ei.mtp_depth,
         etau,
         es.prefill_tokens,
         es.decode_tokens);
   }
 
  private:
+  void sync_cached_stats_locked(const EngineStats* pre_fetched_es = nullptr) noexcept {
+    const EngineStats es = pre_fetched_es ? *pre_fetched_es : (eng_ ? eng_->stats() : EngineStats{});
+    std::lock_guard<std::mutex> lk(stat_mu_);
+    cached_st_ = st_;
+    if (pre_fetched_es || eng_) cached_es_ = es;
+  }
+
+  // Caller holds mu_ (or is the constructor). Publishes one complete awake generation.
+  void publish_engine_state_locked() noexcept {
+    if (!eng_) return;
+    const EngineInfo& engine_info = eng_->info();
+    CachedEngineInfo new_ei{};
+    new_ei.world_size = engine_info.world_size;
+    new_ei.p2p_nvlink = engine_info.p2p_nvlink;
+    new_ei.mtp_depth = engine_info.mtp_depth;
+    const EngineStats new_es = eng_->stats();
+    std::lock_guard<std::mutex> lk(stat_mu_);
+    cached_ei_ = new_ei;
+    cached_st_ = st_;
+    cached_es_ = new_es;
+    sleeping_.store(false, std::memory_order_release);
+  }
+
+  struct StatsSyncGuard {
+    Mistral5GpuBackend& self;
+    bool& dirty;
+    StatsSyncGuard(Mistral5GpuBackend& s, bool& d) noexcept : self(s), dirty(d) {}
+    StatsSyncGuard(const StatsSyncGuard&) = delete;
+    StatsSyncGuard& operator=(const StatsSyncGuard&) = delete;
+    ~StatsSyncGuard() {
+      if (dirty) self.sync_cached_stats_locked();
+    }
+  };
+
   void append_slot_hist(int slot, const int32_t* toks, size_t n) {
     if (slot < 0 || static_cast<size_t>(slot) >= slot_hist_.size() || !toks || n == 0) return;
     auto& h = slot_hist_[static_cast<size_t>(slot)];
@@ -2202,7 +2275,16 @@ class Mistral5GpuBackend final : public serve::Backend {
   std::vector<std::vector<int32_t>> slot_hist_;
   std::map<int64_t, std::vector<int32_t>> snap_hist_;
   mutable std::mutex mu_;
+  mutable std::mutex stat_mu_;
   serve::BackendStats st_{};
+  serve::BackendStats cached_st_{};
+  EngineStats cached_es_{};
+  struct CachedEngineInfo {
+    int world_size = 1;
+    bool p2p_nvlink = false;
+    int mtp_depth = 0;
+  } cached_ei_{};
+  std::atomic<bool> sleeping_{false};
 };
 
 struct DecodeSeqResult {

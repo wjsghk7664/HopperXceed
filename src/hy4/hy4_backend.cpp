@@ -229,6 +229,8 @@ class Hy4ServeBackend final : public serve::Backend {
 
   void prefill(std::vector<serve::PrefillItem>& items) override {
     std::lock_guard<std::mutex> lk(mu_);
+    bool st_dirty = false;
+    StatsSyncGuard stats_sync{*this, st_dirty};
     const auto t0 = Clock::now();
     for (auto& it : items) {
       if (it.tokens.empty()) continue;
@@ -237,13 +239,19 @@ class Hy4ServeBackend final : public serve::Backend {
       if (!eng_->forward(it.slot, it.tokens, lout, /*all_row_logits=*/false, &err)) {
         fail("hy4 prefill: {}", err);
       }
+      st_dirty = true;
       stats_.prefill_tokens += it.tokens.size();
     }
+    st_dirty = true;
     stats_.prefill_ms += std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
+    sync_cached_stats_locked();
+    st_dirty = false;
   }
 
   void decode(std::vector<serve::DecodeItem>& items) override {
     std::lock_guard<std::mutex> lk(mu_);
+    bool st_dirty = false;
+    StatsSyncGuard stats_sync{*this, st_dirty};
     const auto t0 = Clock::now();
     const int V = eng_->vocab_size();
 
@@ -444,23 +452,45 @@ class Hy4ServeBackend final : public serve::Backend {
       }
 
       if (it.st) *it.st = st.committed();
+      st_dirty = true;
       ++stats_.windows;
       stats_.decode_rows += batch_toks.size();
     }
 
+    st_dirty = true;
     stats_.decode_ms += std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
+    sync_cached_stats_locked();
+    st_dirty = false;
   }
 
   serve::BackendStats stats() const override {
-    std::lock_guard<std::mutex> lk(mu_);
-    return stats_;
+    std::lock_guard<std::mutex> lk(stat_mu_);
+    return cached_stats_;
   }
 
  private:
+  void sync_cached_stats_locked() noexcept {
+    std::lock_guard<std::mutex> lk(stat_mu_);
+    cached_stats_ = stats_;
+  }
+
+  struct StatsSyncGuard {
+    Hy4ServeBackend& self;
+    bool& dirty;
+    StatsSyncGuard(Hy4ServeBackend& s, bool& d) noexcept : self(s), dirty(d) {}
+    StatsSyncGuard(const StatsSyncGuard&) = delete;
+    StatsSyncGuard& operator=(const StatsSyncGuard&) = delete;
+    ~StatsSyncGuard() {
+      if (dirty) self.sync_cached_stats_locked();
+    }
+  };
+
   mutable std::mutex mu_;
+  mutable std::mutex stat_mu_;
   std::unique_ptr<Hy4Engine> eng_;
   serve::BackendInfo info_;
-  serve::BackendStats stats_;
+  serve::BackendStats stats_{};
+  serve::BackendStats cached_stats_{};
 };
 
 }  // namespace

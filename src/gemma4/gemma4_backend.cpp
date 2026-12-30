@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
@@ -631,6 +632,7 @@ class Gemma4GpuBackend final : public serve::Backend {
       info_.vision_device = cfg_.devices.empty() ? 0 : cfg_.devices[0];
     }
     if (!vision_notes.empty()) notes += vision_notes;
+    publish_engine_state_locked();
   }
 
   const serve::BackendInfo& info() const override { return info_; }
@@ -638,14 +640,19 @@ class Gemma4GpuBackend final : public serve::Backend {
 
   bool embed(const std::vector<int32_t>& tokens, std::vector<float>& out) override {
     std::lock_guard<std::mutex> lk(mu_);
-    if (sleeping_ || !eng_) return false;
+    bool st_dirty = false;
+    StatsSyncGuard stats_sync{*this, st_dirty};
+    if (sleeping_.load(std::memory_order_relaxed) || !eng_) return false;
+    st_dirty = true;
     eng_->embed(tokens, out);
+    sync_cached_stats_locked();
+    st_dirty = false;
     return true;
   }
 
   int open() override {
     std::lock_guard<std::mutex> lk(mu_);
-    if (sleeping_ || !eng_) return -1;
+    if (sleeping_.load(std::memory_order_relaxed) || !eng_) return -1;
     const int sl = eng_->open_slot();
     if (sl >= 0 && static_cast<size_t>(sl) < slot_hist_.size()) {
       slot_hist_[static_cast<size_t>(sl)].clear();
@@ -668,11 +675,14 @@ class Gemma4GpuBackend final : public serve::Backend {
 
   void prefill(std::vector<serve::PrefillItem>& items) override {
     std::lock_guard<std::mutex> lk(mu_);
-    if (sleeping_ || !eng_) fail("gemma4: backend is sleeping");
+    bool st_dirty = false;
+    StatsSyncGuard stats_sync{*this, st_dirty};
+    if (sleeping_.load(std::memory_order_relaxed) || !eng_) fail("gemma4: backend is sleeping");
     const double t0 = now_sec();
     for (auto& it : items) {
       if (it.cancel_fn && it.cancel_fn()) continue;
       if (it.tokens.empty()) continue;
+      st_dirty = true;
       eng_->prefill(it.slot, it.tokens, it.want_logits, it.want_logits ? &it.logits : nullptr,
                     nullptr, false, nullptr, 0,
                     it.vision_spans.empty() ? nullptr : &it.vision_spans,
@@ -680,13 +690,18 @@ class Gemma4GpuBackend final : public serve::Backend {
       append_slot_hist(it.slot, it.tokens.data(), it.tokens.size());
       st_.prefill_tokens += it.tokens.size();
     }
+    st_dirty = true;
     st_.prefill_ms += (now_sec() - t0) * 1e3;
+    sync_cached_stats_locked();
+    st_dirty = false;
   }
 
   void decode(std::vector<serve::DecodeItem>& items) override {
     std::lock_guard<std::mutex> lk(mu_);
+    bool st_dirty = false;
+    StatsSyncGuard stats_sync{*this, st_dirty};
     if (items.empty()) return;
-    if (sleeping_ || !eng_) fail("gemma4: backend is sleeping");
+    if (sleeping_.load(std::memory_order_relaxed) || !eng_) fail("gemma4: backend is sleeping");
     const double t0 = now_sec();
 
     static const bool grammar_jump_on = [] {
@@ -846,6 +861,7 @@ class Gemma4GpuBackend final : public serve::Backend {
           }
           if (all_ds && any_sampled) {
             std::vector<int32_t> sampled_toks;
+            st_dirty = true;
             if (eng_->decode_batch_ds(ds_rows, ds_params, ds_pos, sampled_toks) && sampled_toks.size() == pb) {
               for (size_t k = 0; k < pb; ++k) {
                 auto& it = items[plain_idx[p0 + k]];
@@ -862,6 +878,7 @@ class Gemma4GpuBackend final : public serve::Backend {
                   it.flags = check_eos_flags(it, it.out);
                 }
               }
+              st_dirty = true;
               st_.decode_rows += pb;
               continue;
             }
@@ -919,6 +936,7 @@ class Gemma4GpuBackend final : public serve::Backend {
           }
         }
         StepOut so;
+        st_dirty = true;
         eng_->decode_batch(rows, so);
         for (size_t k = 0; k < pb; ++k) {
           auto& it = items[plain_idx[p0 + k]];
@@ -971,6 +989,7 @@ class Gemma4GpuBackend final : public serve::Backend {
             it.error_msg = e.what();
           }
         }
+        st_dirty = true;
         st_.decode_rows += pb;
       }
     }
@@ -1027,6 +1046,7 @@ class Gemma4GpuBackend final : public serve::Backend {
                   }
                 };
               }
+              st_dirty = true;
               if (eng_->dflash_propose_and_verify_ds(it0.slot, it0.root, eff_cap0, cur_pos0, dp0,
                                                      chain_toks, n_acc_drafts, bonus, gram_fn)) {
                 std::vector<int32_t> acc_draft_toks;
@@ -1045,7 +1065,9 @@ class Gemma4GpuBackend final : public serve::Backend {
                 cm0.slot = it0.slot;
                 cm0.tokens = chain_toks;
                 cm0.n_accept_total = 1 + n_acc_drafts;
+                st_dirty = true;
                 eng_->commit_chains({cm0});
+                st_dirty = true;
                 st_.decode_rows += chain_toks.size();
                 it0.out = std::move(out_toks);
                 it0.drafted = static_cast<int>(chain_toks.size()) - 1;
@@ -1154,6 +1176,7 @@ class Gemma4GpuBackend final : public serve::Backend {
             vin[k].tokens.reserve(trees[k].nodes.size());
             for (const auto& nd : trees[k].nodes) vin[k].tokens.push_back(nd.token);
             actual_wave_rows += static_cast<int>(vin[k].tokens.size());
+            st_dirty = true;
             st_.decode_rows += vin[k].tokens.size();
 
             const bool use_relax = cfgs[k].greedy() && it.relax_r > 0.0f && !cfg_.exact_mode && !cfg_.reproducible;
@@ -1239,6 +1262,7 @@ class Gemma4GpuBackend final : public serve::Backend {
         }
 
         std::vector<ChainVerifyOut> vout;
+        st_dirty = true;
         eng_->verify_chains(active_vin, vout);
 
         std::vector<ChainCommitIn> commits(active_vin.size());
@@ -1345,21 +1369,25 @@ class Gemma4GpuBackend final : public serve::Backend {
             commits[ai].n_accept_total = 1;
           }
         }
+        st_dirty = true;
         eng_->commit_chains(commits);
         w0 += wb;
       }
     }
 
+    st_dirty = true;
     st_.windows += 1;
     st_.decode_ms += (now_sec() - t0) * 1e3;
     const EngineStats es = eng_->stats();
     st_.misses = es.expert_misses;
     st_.miss_bytes = es.expert_miss_bytes;
+    sync_cached_stats_locked(&es);
+    st_dirty = false;
   }
 
   serve::SnapshotId snapshot(int slot) override {
     std::lock_guard<std::mutex> lk(mu_);
-    if (sleeping_ || !eng_) return -1;
+    if (sleeping_.load(std::memory_order_relaxed) || !eng_) return -1;
     const double t0 = now_sec();
     const int64_t id = eng_->snapshot_slot(slot);
     if (id >= 0) {
@@ -1368,13 +1396,14 @@ class Gemma4GpuBackend final : public serve::Backend {
       }
       st_.snapshots += 1;
       st_.snapshot_ms += (now_sec() - t0) * 1e3;
+      sync_cached_stats_locked();
     }
     return id;
   }
 
   bool restore(serve::SnapshotId id, int slot) override {
     std::lock_guard<std::mutex> lk(mu_);
-    if (sleeping_ || !eng_) return false;
+    if (sleeping_.load(std::memory_order_relaxed) || !eng_) return false;
     const double t0 = now_sec();
     const bool ok = eng_->restore_slot(id, slot);
     if (ok) {
@@ -1385,6 +1414,7 @@ class Gemma4GpuBackend final : public serve::Backend {
       }
       st_.restores += 1;
       st_.restore_ms += (now_sec() - t0) * 1e3;
+      sync_cached_stats_locked();
     }
     return ok;
   }
@@ -1402,58 +1432,102 @@ class Gemma4GpuBackend final : public serve::Backend {
 
   bool sleep() override {
     std::lock_guard<std::mutex> lk(mu_);
-    if (sleeping_) return true;
+    if (sleeping_.load(std::memory_order_relaxed)) return true;
     eng_.reset();
     snap_hist_.clear();
     for (auto& h : slot_hist_) h.clear();
-    sleeping_ = true;
+    {
+      std::lock_guard<std::mutex> stat_lk(stat_mu_);
+      sleeping_.store(true, std::memory_order_release);
+    }
     return true;
   }
 
   bool wake() override {
     std::lock_guard<std::mutex> lk(mu_);
-    if (!sleeping_) return true;
+    if (!sleeping_.load(std::memory_order_relaxed)) return true;
     eng_ = std::make_unique<Gemma4Engine>(mf_, mb_, cfg_);
     slot_hist_.assign(static_cast<size_t>(std::max(0, info_.max_slots)), {});
-    sleeping_ = false;
+    publish_engine_state_locked();
     return true;
   }
 
   bool sleeping() const override {
-    std::lock_guard<std::mutex> lk(mu_);
-    return sleeping_;
+    return sleeping_.load(std::memory_order_acquire);
   }
 
   serve::BackendStats stats() const override {
-    std::lock_guard<std::mutex> lk(mu_);
-    return st_;
+    std::lock_guard<std::mutex> lk(stat_mu_);
+    return cached_st_;
   }
 
   std::string status_json() const override {
-    std::lock_guard<std::mutex> lk(mu_);
-    if (sleeping_ || !eng_) {
+    if (sleeping_.load(std::memory_order_acquire)) {
       return "{\"arch\":\"gemma4\",\"sleeping\":true}";
     }
-    const EngineStats es = eng_->stats();
+    EngineStats es{};
+    CachedEngineInfo ei{};
+    {
+      std::lock_guard<std::mutex> lk(stat_mu_);
+      if (sleeping_.load(std::memory_order_relaxed)) {
+        return "{\"arch\":\"gemma4\",\"sleeping\":true}";
+      }
+      es = cached_es_;
+      ei = cached_ei_;
+    }
     const double etau = es.dflash_windows > 0
                             ? 1.0 + static_cast<double>(es.dflash_accepted) / static_cast<double>(es.dflash_windows)
                             : 1.0;
     return std::format(
         "{{\"arch\":\"gemma4\",\"world\":{},\"p2p\":{},\"offloading\":{},\"expert_residency\":{:.4f},"
         "\"kv_ram_layers\":{},\"dflash\":{},\"dflash_block\":{},\"dflash_etau\":{:.3f},\"prefill_tokens\":{},\"decode_tokens\":{}}}",
-        info_.tp_ep ? eng_->info().world_size : 1,
-        eng_->info().p2p_nvlink ? "true" : "false",
+        info_.tp_ep ? ei.world_size : 1,
+        ei.p2p_nvlink ? "true" : "false",
         info_.offloading ? "true" : "false",
         info_.expert_residency,
-        eng_->info().kv_ram_layers,
+        ei.kv_ram_layers,
         info_.drafter ? "true" : "false",
-        eng_->info().dflash_block_size,
+        ei.dflash_block_size,
         etau,
         es.prefill_tokens,
         es.decode_tokens);
   }
 
  private:
+  void sync_cached_stats_locked(const EngineStats* pre_fetched_es = nullptr) noexcept {
+    const EngineStats es = pre_fetched_es ? *pre_fetched_es : (eng_ ? eng_->stats() : EngineStats{});
+    std::lock_guard<std::mutex> lk(stat_mu_);
+    cached_st_ = st_;
+    if (pre_fetched_es || eng_) cached_es_ = es;
+  }
+
+  void publish_engine_state_locked() noexcept {
+    if (!eng_) return;
+    const EngineInfo& engine_info = eng_->info();
+    CachedEngineInfo new_ei{};
+    new_ei.world_size = engine_info.world_size;
+    new_ei.p2p_nvlink = engine_info.p2p_nvlink;
+    new_ei.kv_ram_layers = engine_info.kv_ram_layers;
+    new_ei.dflash_block_size = engine_info.dflash_block_size;
+    const EngineStats new_es = eng_->stats();
+    std::lock_guard<std::mutex> lk(stat_mu_);
+    cached_ei_ = new_ei;
+    cached_st_ = st_;
+    cached_es_ = new_es;
+    sleeping_.store(false, std::memory_order_release);
+  }
+
+  struct StatsSyncGuard {
+    Gemma4GpuBackend& self;
+    bool& dirty;
+    StatsSyncGuard(Gemma4GpuBackend& s, bool& d) noexcept : self(s), dirty(d) {}
+    StatsSyncGuard(const StatsSyncGuard&) = delete;
+    StatsSyncGuard& operator=(const StatsSyncGuard&) = delete;
+    ~StatsSyncGuard() {
+      if (dirty) self.sync_cached_stats_locked();
+    }
+  };
+
   void append_slot_hist(int slot, const int32_t* toks, size_t n) {
     if (slot < 0 || static_cast<size_t>(slot) >= slot_hist_.size() || !toks || n == 0) return;
     auto& h = slot_hist_[static_cast<size_t>(slot)];
@@ -1484,7 +1558,7 @@ class Gemma4GpuBackend final : public serve::Backend {
   Gemma4Config cfg_;
   std::unique_ptr<Gemma4Engine> eng_;
   std::shared_ptr<vision::VisionEncoder> vision_;
-  bool sleeping_ = false;
+  std::atomic<bool> sleeping_{false};
   serve::BackendInfo info_;
   int base_draft_depth_ = 0;
   bool gpu_topk_enabled_ = true;
@@ -1492,7 +1566,16 @@ class Gemma4GpuBackend final : public serve::Backend {
   std::vector<std::vector<int32_t>> slot_hist_;
   std::map<int64_t, std::vector<int32_t>> snap_hist_;
   mutable std::mutex mu_;
+  mutable std::mutex stat_mu_;
   serve::BackendStats st_{};
+  serve::BackendStats cached_st_{};
+  EngineStats cached_es_{};
+  struct CachedEngineInfo {
+    int world_size = 1;
+    bool p2p_nvlink = false;
+    int kv_ram_layers = 0;
+    int dflash_block_size = 0;
+  } cached_ei_{};
 };
 
 struct DecodeSeqResult {

@@ -8441,12 +8441,13 @@ bool Ds41StagePipeline::init_impl(const PipelineConfig& cfg, std::string* err) {
     sc_in.align = 512;
     const auto sc_plan = vx::plan::plan_moe_super_chunk(sc_in);
     pf_super_chunk_ = std::clamp(sc_plan.chunk, cfg_.max_chunk, super_hard_cap);
-    // On H200 141 GiB (sm_90, tb0 >= 120 GiB), auto-promote super-chunk to 16384 (3.2 GiB workspace) so
-    // 16K/32K prefill amortizes 384 routed VTQ experts across full 16K instead of 3.5x smaller 4608 sub-chunks
-    // (leaves H100 80 GiB untouched at 6144).
-    if (d0p.major == 9 && d0p.minor == 0 && tb0 >= (120ULL << 30) && fb0 >= (16ULL << 30)) {
-      pf_super_chunk_ = std::clamp(std::min(cfg_.max_ctx, 16384), cfg_.max_chunk, super_hard_cap);
-    }
+    // Lever #5: On Hopper sm_90 (`>= 70 GiB` total VRAM: both H100 80GB and H200 141GB), auto-promote
+    // super-chunk to 16384 (`super_chunk_stage_reserve_bytes()` adds only ~0.90 GiB vs 6144 = ~67-100 tail
+    // experts / ~1.3% of H100 resident slots) so 16K/32K prefill sweeps 142 GiB cold experts 2.67x-3x fewer times!
+    pf_super_chunk_ = ds41_hopper_promote_super_chunk(
+        pf_super_chunk_, d0p.major, d0p.minor,
+        static_cast<uint64_t>(tb0), static_cast<uint64_t>(fb0),
+        cfg_.max_ctx, cfg_.max_chunk, super_hard_cap);
   }
   if (!cfg_.collect_imatrix) {
     if (const char* env_sc = std::getenv("VXDS_PF_SUPER_CHUNK"); env_sc && *env_sc) {
@@ -26900,7 +26901,8 @@ bool Ds41StagePipeline::run_super_chunk_prefill(
               return 0.42;
             }();
             const Ds41SuperBalExpertCost ec =
-                ds41_super_bal_expert_cost(exp_slab, nt, exp_vtq_fast, sup_cc_major, sup_cpu_threads, sup_cc_minor, pf_gpu_h2d_ref);
+                ds41_super_bal_expert_cost(exp_slab, nt, exp_vtq_fast, sup_cc_major, sup_cpu_threads, sup_cc_minor,
+                                           pf_gpu_h2d_ref, stp[owner_r]->expert_pool.has_pinned_zc_cold());
             bal_in.cpu_bin[b] += ec.cpu_ms;
             bal_in.gpu_bin[owner_r][b] += ec.gpu_ms;
           }

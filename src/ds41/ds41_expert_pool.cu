@@ -588,7 +588,12 @@ void GpuExpertPool::start_promo_worker() {
       }
       cudaError_t ce = cudaSuccess;
       try {
-        copy_cold_expert_to_buf(job.cand_idx, promo_stage_host_);
+        const uint8_t* zc_ptr = pinned_zc_cold_ptr(job.cand_idx);
+        const uint8_t* h2d_src = zc_ptr;
+        if (h2d_src == nullptr) {
+          copy_cold_expert_to_buf(job.cand_idx, promo_stage_host_);
+          h2d_src = promo_stage_host_;
+        }
         ce = cudaSetDevice(dev_);
         if (ce == cudaSuccess) ce = cudaStreamWaitEvent(promo_stream_, promo_compute_ev_, 0);
         const size_t sb = expert_slabs_[static_cast<size_t>(job.cand_idx)];
@@ -599,14 +604,14 @@ void GpuExpertPool::start_promo_worker() {
         } else if (ce == cudaSuccess) {
           uint8_t* dst_slot = dyn_slot_ptr(job.vic_slot);
           if (is_vtq_dtype(dt) && promo_stage_dev_raw_ != nullptr) {
-            ce = cudaMemcpyAsync(promo_stage_dev_raw_, promo_stage_host_, sb, cudaMemcpyHostToDevice, promo_stream_);
+            ce = cudaMemcpyAsync(promo_stage_dev_raw_, h2d_src, sb, cudaMemcpyHostToDevice, promo_stream_);
             if (ce == cudaSuccess) {
               kern::launch_vtq_canon_to_qp_expert_sm70(dt, promo_stage_dev_raw_, dst_slot,
                                                        Config::kDim, Config::kMoeInterDim, promo_stream_);
               ce = cudaGetLastError();
             }
           } else {
-            ce = cudaMemcpyAsync(dst_slot, promo_stage_host_, sb, cudaMemcpyHostToDevice, promo_stream_);
+            ce = cudaMemcpyAsync(dst_slot, h2d_src, sb, cudaMemcpyHostToDevice, promo_stream_);
           }
         }
         if (ce == cudaSuccess) ce = cudaEventRecord(promo_done_ev_, promo_stream_);
@@ -799,7 +804,7 @@ void GpuExpertPool::track_s3_for_graph(int layer_id, const int32_t* indices_host
   uint8_t best_promo_freq = 0;
 
   for (int m = 0; m < M; ++m) {
-    const bool s3_row_trusted = !spec_verify_s3_guard || (m == 0);
+    const bool s3_row_trusted = !spec_verify_s3_guard || (m < s3_spec_rows_);
     for (int k = 0; k < topk; ++k) {
       const int e = indices_host[m * topk + k];
       if (e < 0 || e >= Config::kNumRoutedExperts || !owns_expert(layer_id, e)) continue;
@@ -884,7 +889,7 @@ void GpuExpertPool::shutdown() {
     reap_s3_promo(/*block=*/true);
   }
   stop_promo_worker();
-  if (vram_arena_ || stage_dev_[0] || h2d_stream_ || promo_stream_) {
+  if (vram_arena_ || stage_dev_[0] || h2d_stream_ || promo_stream_ || !registered_chunks_.empty()) {
     cudaSetDevice(dev_);
   }
   if (promo_stream_) {
@@ -909,6 +914,7 @@ void GpuExpertPool::shutdown() {
   gpu_layer_num_tiers_.clear();
   s3_small_cap_ = s3_main_cap_ = s3_ghost_cap_ = 0;
   s3_cooldown_rem_ = 0;
+  s3_spec_rows_ = 1;
   promo_inflight_ = false;
   promo_to_main_ = false;
   promo_cand_idx_ = -1;
@@ -971,6 +977,8 @@ void GpuExpertPool::shutdown() {
     cudaHostUnregister(p);
   }
   registered_chunks_.clear();
+  expert_pinned_zc_.clear();
+  has_pinned_zc_cold_ = false;
   for (const auto& ar : numa_arenas_) {
     cpu_moe_free_numa(ar.first, ar.second);
   }
@@ -1206,6 +1214,8 @@ bool GpuExpertPool::init(int device_id, int l_begin, int l_end, const VxdsShard&
   raw_cold_w3_.assign(static_cast<size_t>(total), nullptr);
   raw_cold_w2_.assign(static_cast<size_t>(total), nullptr);
   striped_slabs_.assign(static_cast<size_t>(total), NumaStripedSlab{});
+  expert_pinned_zc_.assign(static_cast<size_t>(total), 0u);
+  has_pinned_zc_cold_ = false;
   expert_dtypes_.assign(static_cast<size_t>(total), expert_dtype);
   expert_slabs_.assign(static_cast<size_t>(total), 0);
   vram_ptrs_.assign(static_cast<size_t>(total), nullptr);
@@ -2206,6 +2216,14 @@ bool GpuExpertPool::init(int device_id, int l_begin, int l_end, const VxdsShard&
       for (int s = 0; s < n_numa && all_ok; ++s) {
         void* p = cpu_moe_alloc_numa(shard_bytes, cpu_moe_numa_node_id(s));
         if (!p) { all_ok = false; break; }
+#if defined(__linux__) && defined(MADV_HUGEPAGE)
+        {
+          const size_t madv_len = (shard_bytes + 4095ULL) & ~4095ULL;
+          if (madv_len >= (2ULL << 20)) {
+            (void)::madvise(p, madv_len, MADV_HUGEPAGE);
+          }
+        }
+#endif
         numa_arenas_.emplace_back(p, shard_bytes);
         arenas[s] = static_cast<uint8_t*>(p);
       }
@@ -2310,6 +2328,104 @@ bool GpuExpertPool::init(int device_id, int l_begin, int l_end, const VxdsShard&
         for (int s = 0; s < n_numa; ++s) {
           cpu_moe_enable_thp_deferred(arenas[s], shard_bytes);
         }
+        // Lever #1: Chunked zero-copy `cudaHostRegister(ReadOnly)` on single-NUMA canonical cold arena.
+        // Eliminates host-to-host `ColdCopyPool::copy3()` double copy + DDR5 traffic and feeds PCIe DMA directly.
+        int pin_cold_env = -1;
+        if (const char* ep = std::getenv("VXDS_PIN_COLD_ARENA"); ep && *ep) {
+          pin_cold_env = std::atoi(ep);
+        }
+        Ds41PinColdArenaInput pin_in{};
+        pin_in.env_override = pin_cold_env;
+        pin_in.n_numa = n_numa;
+        pin_in.use_vtq3_fast = use_vtq3_fast;
+        pin_in.use_vtq2_fast = use_vtq2_fast;
+        pin_in.striped_done = striped_done;
+        pin_in.cc_major = cc_major_;
+        pin_in.shard_bytes = static_cast<uint64_t>(shard_bytes);
+        pin_in.live_mem_avail_bytes = live_mem_avail_b;
+        pin_in.other_pending_canon_bytes = other_pending_canon_b;
+        if (ds41_decide_pin_cold_arena(pin_in) && arenas[0] != nullptr) {
+          constexpr size_t kRegChunkMax = 1ULL << 30;  // 1 GiB page-aligned chunks
+          const size_t reg_page = std::max<size_t>(4096ULL, static_cast<size_t>(evict_page_sz));
+          const size_t reg_total = (shard_bytes + reg_page - 1ULL) & ~(reg_page - 1ULL);
+          std::vector<std::pair<size_t, size_t>> reg_ranges;
+          reg_ranges.reserve((reg_total + kRegChunkMax - 1ULL) / kRegChunkMax + 2ULL);
+          {
+            size_t cur_beg = 0;
+            size_t last_aligned = 0;
+            for (size_t ci = 0; ci < cold_idxs.size(); ++ci) {
+              const size_t e_end = (ci + 1 < cold_idxs.size()) ? shard_offs[ci + 1] : shard_bytes;
+              if (e_end > cur_beg && (e_end - cur_beg) > kRegChunkMax) {
+                if (last_aligned > cur_beg) {
+                  reg_ranges.emplace_back(cur_beg, last_aligned);
+                  cur_beg = last_aligned;
+                } else {
+                  const size_t step = (kRegChunkMax / reg_page) * reg_page;
+                  reg_ranges.emplace_back(cur_beg, cur_beg + step);
+                  cur_beg += step;
+                  last_aligned = cur_beg;
+                }
+              }
+              if ((e_end % reg_page) == 0) {
+                last_aligned = e_end;
+              }
+            }
+            while (cur_beg < reg_total) {
+              const size_t step = std::min(kRegChunkMax, reg_total - cur_beg);
+              reg_ranges.emplace_back(cur_beg, cur_beg + step);
+              cur_beg += step;
+            }
+          }
+          std::vector<std::pair<size_t, size_t>> ok_ranges;
+          ok_ranges.reserve(reg_ranges.size());
+          size_t registered_bytes = 0;
+          (void)cudaSetDevice(dev_);
+          for (const auto& rr : reg_ranges) {
+            const size_t chunk_len = rr.second - rr.first;
+            if (chunk_len == 0) continue;
+            void* chunk_ptr = arenas[0] + rr.first;
+            const cudaError_t rce = cudaHostRegister(chunk_ptr, chunk_len, cudaHostRegisterReadOnly);
+            if (rce != cudaSuccess) {
+              (void)cudaGetLastError();
+              break;
+            }
+            registered_chunks_.push_back(chunk_ptr);
+            ok_ranges.push_back(rr);
+            registered_bytes = std::min(shard_bytes, rr.second);
+          }
+          if (!ok_ranges.empty()) {
+            size_t zc_cnt = 0;
+            for (int idx : cold_idxs) {
+              const size_t u = static_cast<size_t>(idx);
+              const auto& st = striped_slabs_[u];
+              const size_t slab_b = expert_slabs_[u];
+              const size_t sz_w1 = slab_b / 3;
+              if (st.n_shards != 1 || st.vtq3_fast || st.vtq2_fast || slab_b == 0) continue;
+              if (st.w1[0] == nullptr || st.w3[0] != st.w1[0] + sz_w1 || st.w2[0] != st.w1[0] + 2 * sz_w1) continue;
+              if (st.w1[0] < arenas[0]) continue;
+              const size_t off_in_arena = static_cast<size_t>(st.w1[0] - arenas[0]);
+              if (off_in_arena > registered_bytes || slab_b > registered_bytes - off_in_arena) continue;
+              // Require the entire expert slab to sit inside ONE single registered chunk (never straddle registrations).
+              auto it = std::upper_bound(
+                  ok_ranges.begin(), ok_ranges.end(), off_in_arena,
+                  [](size_t pos, const std::pair<size_t, size_t>& r) { return pos < r.first; });
+              if (it == ok_ranges.begin()) continue;
+              --it;
+              const size_t chunk_lim = std::min(shard_bytes, it->second);
+              if (off_in_arena >= it->first && off_in_arena <= chunk_lim && slab_b <= chunk_lim - off_in_arena) {
+                expert_pinned_zc_[u] = 1u;
+                ++zc_cnt;
+              }
+            }
+            if (zc_cnt > 0) {
+              has_pinned_zc_cold_ = true;
+              std::fprintf(stderr,
+                           "[ds41] Zero-copy pinned cold arena active: %zu/%zu cold experts (%.2f GiB registered)\n",
+                           zc_cnt, cold_idxs.size(),
+                           static_cast<double>(registered_bytes) / (1024.0 * 1024.0 * 1024.0));
+            }
+          }
+        }
         striped_done = true;
       }
     }
@@ -2380,11 +2496,15 @@ bool GpuExpertPool::init(int device_id, int l_begin, int l_end, const VxdsShard&
       s3_small_cap_ = std::max(1, cand_dyn_cnt / 10);
       s3_main_cap_ = std::max(1, cand_dyn_cnt - s3_small_cap_);
       s3_ghost_cap_ = cand_dyn_cnt;
-      s3_cooldown_cfg_ = 32;
+      s3_cooldown_cfg_ = ds41_default_s3_cooldown(has_pinned_zc_cold_);
       if (const char* env_cd = std::getenv("VXDS_S3_COOLDOWN"); env_cd && *env_cd) {
         s3_cooldown_cfg_ = std::max(0, std::atoi(env_cd));
       }
       s3_cooldown_rem_ = 0;
+      s3_spec_rows_ = ds41_default_s3_spec_rows(has_pinned_zc_cold_);
+      if (const char* env_sr = std::getenv("VXDS_S3_SPEC_ROWS"); env_sr && *env_sr) {
+        s3_spec_rows_ = std::clamp(std::atoi(env_sr), 1, Config::kMaxSpecWindow);
+      }
 
       slot_owner_.assign(static_cast<size_t>(vram_cap_), -1);
       vram_slot_.assign(static_cast<size_t>(total), -1);
@@ -2532,7 +2652,7 @@ void GpuExpertPool::dispatch_layer_moe(int layer_id, const __half* x_dev,
   if (track_s3) std::memset(s3_touched_e, 0, sizeof(s3_touched_e));
 
   for (int m = 0; m < M; ++m) {
-    const bool s3_row_trusted = !spec_verify_s3_guard || (m == 0);
+    const bool s3_row_trusted = !spec_verify_s3_guard || (m < s3_spec_rows_);
     for (int k = 0; k < topk; ++k) {
       const int e = indices_host[m * topk + k];
       if (e < 0 || !owns_expert(layer_id, e)) continue;
@@ -2592,9 +2712,10 @@ void GpuExpertPool::dispatch_layer_moe(int layer_id, const __half* x_dev,
     if (const char* e = std::getenv("VXDS_DECODE_GPU_COLD"); e && *e) return std::atoi(e);
     return -1;
   }();
-  static const int dec_gpu_min_cold = []() {
+  static const int dec_gpu_min_cold_env = []() {
     if (const char* e = std::getenv("VXDS_DECODE_GPU_MIN_COLD"); e && *e) return std::max(1, std::atoi(e));
-    return 4;
+    if (const char* e = std::getenv("VXDS_DEC_GPU_MIN_COLD"); e && *e) return std::max(1, std::atoi(e));
+    return -1;
   }();
   static const int dec_gpu_steal_max = []() {
     if (const char* e = std::getenv("VXDS_DECODE_GPU_STEAL_MAX"); e && *e) return std::atoi(e);
@@ -2612,11 +2733,9 @@ void GpuExpertPool::dispatch_layer_moe(int layer_id, const __half* x_dev,
     if (const char* e = std::getenv("VXDS_BW_GPU_MS"); e && *e) return std::atof(e);
     return -1.0;
   }();
-  const double bw_gpu_pf_ms =
-      (bw_gpu_pf_ms_env > 0.0) ? bw_gpu_pf_ms_env : ((cc_major_ >= 12) ? 0.30 : ((cc_major_ >= 8) ? 0.38 : 0.55));
-  static const double bw_gpu_dec_ms = []() {
+  static const double bw_gpu_dec_ms_env = []() {
     if (const char* e = std::getenv("VXDS_BW_GPU_DEC_MS"); e && *e) return std::atof(e);
-    return 0.45;
+    return -1.0;
   }();
 
   thread_local std::vector<Group*> cpu_cold;
@@ -2625,18 +2744,28 @@ void GpuExpertPool::dispatch_layer_moe(int layer_id, const __half* x_dev,
   gpu_cold.clear();
 
   const bool is_ada_or_newer = (cc_major_ >= 9) || (cc_major_ == 8 && cc_minor_ >= 9);
-  const double gpu_pf_ref_ms = (cc_major_ >= 12) ? bw_gpu_pf_ms : ((std::getenv("VXDS_BW_GPU_MS") != nullptr) ? bw_gpu_pf_ms : ((cc_major_ >= 9) ? 0.48 : 0.55));
-  const double gpu_dec_ref_ms = (cc_major_ >= 12) ? bw_gpu_dec_ms : ((std::getenv("VXDS_BW_GPU_DEC_MS") != nullptr) ? bw_gpu_dec_ms : ((cc_major_ >= 9) ? 0.68 : 0.55));
+  Ds41HopperDecStealInput steal_in{};
+  steal_in.dec_gpu_cold_env = dec_gpu_cold_env;
+  steal_in.dec_gpu_min_cold_env = dec_gpu_min_cold_env;
+  steal_in.cc_major = cc_major_;
+  steal_in.ep_size = ep_size_;
+  steal_in.M = M;
+  steal_in.has_vtq3_fast = has_vtq3_fast_;
+  steal_in.has_pinned_zc_cold = has_pinned_zc_cold_;
+  steal_in.cpu_threads = cpu_moe_num_threads();
+  const Ds41HopperDecStealPolicy steal_pol = ds41_default_hopper_zc_steal(steal_in);
+
+  const double gpu_pf_ref_ms = (bw_gpu_pf_ms_env > 0.0) ? bw_gpu_pf_ms_env : steal_pol.default_gpu_pf_ref_ms;
+  const double gpu_dec_ref_ms = (bw_gpu_dec_ms_env > 0.0) ? bw_gpu_dec_ms_env : steal_pol.default_gpu_dec_ref_ms;
+  const int dec_gpu_min_cold = steal_pol.min_cold_experts;
 
   const bool use_bw_pf_balance =
       (cc_major_ >= 8) && defer_gpu_cold && !skip_cpu_cold_dispatch && (max_cpu_nt > 0) &&
       (M >= 128) && !cpu_nt_explicit && (pf_cpu_nt_env < 0) && (override_cpu_max_nt < 0);
   // Decode GPU steal defaults OFF on high-core Vtq3Fast hosts (where CPU VNNI reads 1x DRAM vs 3x for copy+H2D),
-  // but auto-activates on single-GPU Hopper+ (`cc_major >= 9`) for DSpark/multi-slot (`M >= 3`) when CPU runs
-  // canonical VTQ on <=32 threads so PCIe Gen4/Gen5 overlaps concurrently with CPU cold execution.
-  const bool auto_hopper_dec_steal =
-      (dec_gpu_cold_env < 0) && (cc_major_ >= 9) && (M >= 3) &&
-      !has_vtq3_fast_ && (cpu_moe_num_threads() <= 32);
+  // but auto-activates on single-GPU Hopper+ (`cc_major >= 9`) when CPU runs canonical VTQ on <=32 threads:
+  // M >= 1 (`RAW`, `DSpark`, `C=8/16`) with zero-copy pinned cold arena, or M >= 3 without zero-copy pinning.
+  const bool auto_hopper_dec_steal = steal_pol.auto_hopper_dec_steal;
   const bool use_bw_dec_balance =
       is_ada_or_newer && defer_gpu_cold && !skip_cpu_cold_dispatch && (max_cpu_nt > 0) &&
       (M <= Config::kMaxSpecWindow) && !cpu_nt_explicit && (ep_size_ == 1) &&
@@ -3218,24 +3347,33 @@ void GpuExpertPool::dispatch_layer_moe(int layer_id, const __half* x_dev,
     if (!gc_list.empty() && !defer_gpu_cold) {
       const int idx0 = key_to_idx(layer_id, gpu_cold[static_cast<size_t>(gc_list[0])]->expert);
       const size_t sb0 = expert_slabs_[static_cast<size_t>(idx0)];
-      if (stage_h2d_inflight_[inline_s0]) {
-        cudaEventSynchronize(stage_h2d_done_[inline_s0]);
-        stage_h2d_inflight_[inline_s0] = false;
+      const uint8_t* zc0 = pinned_zc_cold_ptr(idx0);
+      const uint8_t* h2d_src0 = zc0;
+      if (h2d_src0 == nullptr) {
+        if (stage_h2d_inflight_[inline_s0]) {
+          cudaEventSynchronize(stage_h2d_done_[inline_s0]);
+          stage_h2d_inflight_[inline_s0] = false;
+        }
+        copy_cold_expert_to_buf(idx0, stage_host_[inline_s0]);
+        h2d_src0 = stage_host_[inline_s0];
       }
-      copy_cold_expert_to_buf(idx0, stage_host_[inline_s0]);
       if (stage_dev_inflight_[inline_s0]) {
         cudaStreamWaitEvent(h2d_stream_, stage_done_[inline_s0], 0);
         stage_dev_inflight_[inline_s0] = false;
       }
       if (is_vtq_dtype(dt) && stage_dev_raw_[inline_s0] != nullptr) {
-        cudaMemcpyAsync(stage_dev_raw_[inline_s0], stage_host_[inline_s0], sb0, cudaMemcpyHostToDevice, h2d_stream_);
+        cudaMemcpyAsync(stage_dev_raw_[inline_s0], h2d_src0, sb0, cudaMemcpyHostToDevice, h2d_stream_);
         cudaEventRecord(stage_h2d_done_[inline_s0], h2d_stream_);
       } else {
-        cudaMemcpyAsync(stage_dev_[inline_s0], stage_host_[inline_s0], sb0, cudaMemcpyHostToDevice, h2d_stream_);
+        cudaMemcpyAsync(stage_dev_[inline_s0], h2d_src0, sb0, cudaMemcpyHostToDevice, h2d_stream_);
         cudaEventRecord(stage_ready_[inline_s0], h2d_stream_);
-        cudaEventRecord(stage_h2d_done_[inline_s0], h2d_stream_);
+        if (zc0 == nullptr) {
+          cudaEventRecord(stage_h2d_done_[inline_s0], h2d_stream_);
+        }
       }
-      stage_h2d_inflight_[inline_s0] = true;
+      if (zc0 == nullptr) {
+        stage_h2d_inflight_[inline_s0] = true;
+      }
       stats_.h2d_bytes += sb0;
     }
 
@@ -3323,13 +3461,18 @@ void GpuExpertPool::dispatch_layer_moe(int layer_id, const __half* x_dev,
       const int nxt = cur ^ 1;
       const bool vtq_raw_cur = is_vtq_dtype(dt) && stage_dev_raw_[cur] != nullptr;
       if (k + 1 < gc_list.size()) {
-        if (stage_h2d_inflight_[nxt]) {
-          cudaEventSynchronize(stage_h2d_done_[nxt]);
-          stage_h2d_inflight_[nxt] = false;
-        }
         const int idx_n = key_to_idx(layer_id, gpu_cold[static_cast<size_t>(gc_list[k + 1])]->expert);
         const size_t sbn = expert_slabs_[static_cast<size_t>(idx_n)];
-        copy_cold_expert_to_buf(idx_n, stage_host_[nxt]);
+        const uint8_t* zc_n = pinned_zc_cold_ptr(idx_n);
+        const uint8_t* h2d_src_n = zc_n;
+        if (h2d_src_n == nullptr) {
+          if (stage_h2d_inflight_[nxt]) {
+            cudaEventSynchronize(stage_h2d_done_[nxt]);
+            stage_h2d_inflight_[nxt] = false;
+          }
+          copy_cold_expert_to_buf(idx_n, stage_host_[nxt]);
+          h2d_src_n = stage_host_[nxt];
+        }
         if (stage_dev_inflight_[nxt]) {
           cudaStreamWaitEvent(h2d_stream_, stage_done_[nxt], 0);
           stage_dev_inflight_[nxt] = false;
@@ -3337,14 +3480,18 @@ void GpuExpertPool::dispatch_layer_moe(int layer_id, const __half* x_dev,
         if (is_vtq_dtype(dt) && stage_dev_raw_[nxt] != nullptr) {
           // Pack #DS4: h2d_stream_ ONLY does DMA; swizzle runs on compute_stream so stage_done_[nxt]
           // releases stage_dev_raw_[nxt] right after 18us swizzle instead of blocking behind compute!
-          cudaMemcpyAsync(stage_dev_raw_[nxt], stage_host_[nxt], sbn, cudaMemcpyHostToDevice, h2d_stream_);
+          cudaMemcpyAsync(stage_dev_raw_[nxt], h2d_src_n, sbn, cudaMemcpyHostToDevice, h2d_stream_);
           cudaEventRecord(stage_h2d_done_[nxt], h2d_stream_);
         } else {
-          cudaMemcpyAsync(stage_dev_[nxt], stage_host_[nxt], sbn, cudaMemcpyHostToDevice, h2d_stream_);
+          cudaMemcpyAsync(stage_dev_[nxt], h2d_src_n, sbn, cudaMemcpyHostToDevice, h2d_stream_);
           cudaEventRecord(stage_ready_[nxt], h2d_stream_);
-          cudaEventRecord(stage_h2d_done_[nxt], h2d_stream_);
+          if (zc_n == nullptr) {
+            cudaEventRecord(stage_h2d_done_[nxt], h2d_stream_);
+          }
         }
-        stage_h2d_inflight_[nxt] = true;
+        if (zc_n == nullptr) {
+          stage_h2d_inflight_[nxt] = true;
+        }
         stats_.h2d_bytes += sbn;
       }
       if (vtq_raw_cur) {
@@ -3529,38 +3676,49 @@ void GpuExpertPool::run_deferred_gpu_cold() {
   const auto t_all0 = prof_gc ? gc_now() : std::chrono::steady_clock::time_point{};
   double t_copy = 0.0, t_evwait = 0.0, t_tailsync = 0.0;
   size_t bytes_tot = 0;
+  size_t zc_exps = 0;
 
-  // Pack #DS5: Zero-tail-sync cross-layer double-buffered H2D staging!
-  // Alternating `stage_next_slot_` across layers eliminates the per-layer blocking
-  // `cudaStreamSynchronize(h2d_stream_)` (~18-20 ms/40L stall in decode & prefill!) while
-  // preserving exact host-buffer (`stage_h2d_inflight_`) and device-buffer (`stage_dev_inflight_`) hazard tracking.
+  // Pack #DS5 + Lever #1: Zero-tail-sync cross-layer double-buffered H2D staging with direct zero-copy
+  // pinned cold-arena DMA (`zc_ptr != nullptr` skips `ColdCopyPool::copy3` and host `stage_h2d_done_` sync
+  // while preserving exact device-buffer `stage_dev_inflight_` hazard tracking and mixed zc/non-zc safety).
   const int s0 = stage_next_slot_;
   {
     const auto& it0 = deferred_gpu_cold_[0];
     const size_t sb0 = expert_slabs_[static_cast<size_t>(it0.idx)];
     bytes_tot += sb0;
-    if (stage_h2d_inflight_[s0]) {
-      const auto tw0 = prof_gc ? gc_now() : t_all0;
-      cudaEventSynchronize(stage_h2d_done_[s0]);
-      if (prof_gc) t_evwait += gc_ms(tw0, gc_now());
-      stage_h2d_inflight_[s0] = false;
+    const uint8_t* zc0 = pinned_zc_cold_ptr(it0.idx);
+    const uint8_t* h2d_src0 = zc0;
+    if (h2d_src0 == nullptr) {
+      if (stage_h2d_inflight_[s0]) {
+        const auto tw0 = prof_gc ? gc_now() : t_all0;
+        cudaEventSynchronize(stage_h2d_done_[s0]);
+        if (prof_gc) t_evwait += gc_ms(tw0, gc_now());
+        stage_h2d_inflight_[s0] = false;
+      }
+      const auto tc0 = prof_gc ? gc_now() : t_all0;
+      copy_cold_expert_to_buf(it0.idx, stage_host_[s0]);
+      if (prof_gc) t_copy += gc_ms(tc0, gc_now());
+      h2d_src0 = stage_host_[s0];
+    } else if (prof_gc) {
+      ++zc_exps;
     }
-    const auto tc0 = prof_gc ? gc_now() : t_all0;
-    copy_cold_expert_to_buf(it0.idx, stage_host_[s0]);
-    if (prof_gc) t_copy += gc_ms(tc0, gc_now());
     if (stage_dev_inflight_[s0]) {
       cudaStreamWaitEvent(h2d_stream_, stage_done_[s0], 0);
       stage_dev_inflight_[s0] = false;
     }
     if (is_vtq_dtype(it0.dt) && stage_dev_raw_[s0] != nullptr) {
-      cudaMemcpyAsync(stage_dev_raw_[s0], stage_host_[s0], sb0, cudaMemcpyHostToDevice, h2d_stream_);
+      cudaMemcpyAsync(stage_dev_raw_[s0], h2d_src0, sb0, cudaMemcpyHostToDevice, h2d_stream_);
       cudaEventRecord(stage_h2d_done_[s0], h2d_stream_);
     } else {
-      cudaMemcpyAsync(stage_dev_[s0], stage_host_[s0], sb0, cudaMemcpyHostToDevice, h2d_stream_);
+      cudaMemcpyAsync(stage_dev_[s0], h2d_src0, sb0, cudaMemcpyHostToDevice, h2d_stream_);
       cudaEventRecord(stage_ready_[s0], h2d_stream_);
-      cudaEventRecord(stage_h2d_done_[s0], h2d_stream_);
+      if (zc0 == nullptr) {
+        cudaEventRecord(stage_h2d_done_[s0], h2d_stream_);
+      }
     }
-    stage_h2d_inflight_[s0] = true;
+    if (zc0 == nullptr) {
+      stage_h2d_inflight_[s0] = true;
+    }
     stats_.h2d_bytes += sb0;
   }
 
@@ -3576,18 +3734,25 @@ void GpuExpertPool::run_deferred_gpu_cold() {
     const auto& itc = deferred_gpu_cold_[k];
     const bool vtq_raw_cur = is_vtq_dtype(itc.dt) && stage_dev_raw_[cur] != nullptr;
     if (k + 1 < n) {
-      if (stage_h2d_inflight_[nxt]) {
-        const auto tw0 = prof_gc ? gc_now() : t_all0;
-        cudaEventSynchronize(stage_h2d_done_[nxt]);
-        if (prof_gc) t_evwait += gc_ms(tw0, gc_now());
-        stage_h2d_inflight_[nxt] = false;
-      }
       const auto& itn = deferred_gpu_cold_[k + 1];
       const size_t sbn = expert_slabs_[static_cast<size_t>(itn.idx)];
       bytes_tot += sbn;
-      const auto tc0 = prof_gc ? gc_now() : t_all0;
-      copy_cold_expert_to_buf(itn.idx, stage_host_[nxt]);
-      if (prof_gc) t_copy += gc_ms(tc0, gc_now());
+      const uint8_t* zc_n = pinned_zc_cold_ptr(itn.idx);
+      const uint8_t* h2d_src_n = zc_n;
+      if (h2d_src_n == nullptr) {
+        if (stage_h2d_inflight_[nxt]) {
+          const auto tw0 = prof_gc ? gc_now() : t_all0;
+          cudaEventSynchronize(stage_h2d_done_[nxt]);
+          if (prof_gc) t_evwait += gc_ms(tw0, gc_now());
+          stage_h2d_inflight_[nxt] = false;
+        }
+        const auto tc0 = prof_gc ? gc_now() : t_all0;
+        copy_cold_expert_to_buf(itn.idx, stage_host_[nxt]);
+        if (prof_gc) t_copy += gc_ms(tc0, gc_now());
+        h2d_src_n = stage_host_[nxt];
+      } else if (prof_gc) {
+        ++zc_exps;
+      }
       if (stage_dev_inflight_[nxt]) {
         cudaStreamWaitEvent(h2d_stream_, stage_done_[nxt], 0);
         stage_dev_inflight_[nxt] = false;
@@ -3595,14 +3760,18 @@ void GpuExpertPool::run_deferred_gpu_cold() {
       if (is_vtq_dtype(itn.dt) && stage_dev_raw_[nxt] != nullptr) {
         // Pack #DS4: Decouple h2d_stream_ completely from compute_stream! Swizzle runs on compute_stream
         // right before compute and immediately records stage_done_[cur] to free stage_dev_raw_[cur].
-        cudaMemcpyAsync(stage_dev_raw_[nxt], stage_host_[nxt], sbn, cudaMemcpyHostToDevice, h2d_stream_);
+        cudaMemcpyAsync(stage_dev_raw_[nxt], h2d_src_n, sbn, cudaMemcpyHostToDevice, h2d_stream_);
         cudaEventRecord(stage_h2d_done_[nxt], h2d_stream_);
       } else {
-        cudaMemcpyAsync(stage_dev_[nxt], stage_host_[nxt], sbn, cudaMemcpyHostToDevice, h2d_stream_);
+        cudaMemcpyAsync(stage_dev_[nxt], h2d_src_n, sbn, cudaMemcpyHostToDevice, h2d_stream_);
         cudaEventRecord(stage_ready_[nxt], h2d_stream_);
-        cudaEventRecord(stage_h2d_done_[nxt], h2d_stream_);
+        if (zc_n == nullptr) {
+          cudaEventRecord(stage_h2d_done_[nxt], h2d_stream_);
+        }
       }
-      stage_h2d_inflight_[nxt] = true;
+      if (zc_n == nullptr) {
+        stage_h2d_inflight_[nxt] = true;
+      }
       stats_.h2d_bytes += sbn;
     }
     if (vtq_raw_cur) {
@@ -3664,11 +3833,12 @@ void GpuExpertPool::run_deferred_gpu_cold() {
     const double t_tot = gc_ms(t_all0, gc_now());
     static thread_local struct {
       int calls = 0;
-      size_t exps = 0, bytes = 0;
+      size_t exps = 0, zc = 0, bytes = 0;
       double tot = 0, copy = 0, evw = 0, tail = 0;
     } gc_acc;
     ++gc_acc.calls;
     gc_acc.exps += n;
+    gc_acc.zc += zc_exps;
     gc_acc.bytes += bytes_tot;
     gc_acc.tot += t_tot;
     gc_acc.copy += t_copy;
@@ -3677,8 +3847,8 @@ void GpuExpertPool::run_deferred_gpu_cold() {
     if (gc_acc.calls >= 40) {
       const double gbs = (gc_acc.tot > 0.0) ? (static_cast<double>(gc_acc.bytes) / (gc_acc.tot * 1e6)) : 0.0;
       std::fprintf(stderr,
-                   "[gpu-cold-prof] 40L: exps=%zu tot=%.1fms (%.2fms/e, %.1f GB/s) | copy=%.1fms ev_wait=%.1fms tail_sync=%.1fms\n",
-                   gc_acc.exps, gc_acc.tot, gc_acc.tot / std::max<size_t>(1, gc_acc.exps), gbs,
+                   "[gpu-cold-prof] 40L: exps=%zu zc=%zu tot=%.1fms (%.2fms/e, %.1f GB/s) | copy=%.1fms ev_wait=%.1fms tail_sync=%.1fms\n",
+                   gc_acc.exps, gc_acc.zc, gc_acc.tot, gc_acc.tot / std::max<size_t>(1, gc_acc.exps), gbs,
                    gc_acc.copy, gc_acc.evw, gc_acc.tail);
       gc_acc = {};
     }
