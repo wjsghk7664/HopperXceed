@@ -2607,7 +2607,8 @@ inline size_t align256_kv(size_t n) { return (n + 255ULL) & ~255ULL; }
 
 bool ensure_ds41_gpu_kv_slab(std::shared_ptr<Ds41GpuKvSlab>& slot, int dev, size_t need_bytes) {
   if (need_bytes == 0) {
-    if (slot) slot->used_bytes = 0;
+    if (slot && slot.use_count() == 1) slot->used_bytes = 0;
+    else slot.reset();
     return true;
   }
   if (slot && slot.use_count() == 1 && slot->dev == dev && slot->ptr != nullptr && slot->cap_bytes >= need_bytes) {
@@ -10907,7 +10908,7 @@ Ds41SnapshotKvStatus Ds41StagePipeline::snapshot_kv_slot(int hw_slot, Ds41KvSnap
       const StageGpu& st = *grp[r];
       cudaError_t ce = cudaSetDevice(st.dev);
       size_t off = 0;
-      uint8_t* base = slabs[r]->ptr;
+      uint8_t* base = slabs[r] ? slabs[r]->ptr : nullptr;
       for (size_t i = 0; i < st.layers.size() && ce == cudaSuccess; ++i) {
         const auto& ly = st.layers[i];
         if (ly.win_kv_cache != nullptr) {

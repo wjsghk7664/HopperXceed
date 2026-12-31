@@ -26,6 +26,7 @@
 
 #include "ds41/ds41_cpu_moe.h"
 #include "ds41/ds41_kernels.cuh"
+#include "gpu/green_ctx.cuh"
 #if defined(CX_ARCH_PACK_HOPPER)
 #include "arch/hopper/hopper_ds41_sm90.h"
 #endif
@@ -38,6 +39,85 @@ namespace vx::ds41 {
 namespace {
 
 std::atomic<int> g_runtime_tail_skip{-1};
+
+// Per-GpuExpertPool optional CUDA 12.5+ Green Context auxiliary stream owner (opt-in via VX_GREEN_CTX=1|auto).
+// Keyed by `const GpuExpertPool*` so multi-GPU / multi-pool instances stay completely isolated and every
+// entry is deterministically destroyed and erased inside `GpuExpertPool::shutdown()` (zero exit-time CUDA state).
+struct PoolGreenCtxState {
+  std::unique_ptr<vx::gpu::GreenCtxPartition> part;
+  bool h2d_green = false;
+  bool promo_green = false;
+};
+
+struct PoolGreenCtxRegistry {
+  std::mutex mu;
+  std::unordered_map<const GpuExpertPool*, PoolGreenCtxState> by_pool;
+
+  static PoolGreenCtxRegistry& instance() {
+    static PoolGreenCtxRegistry reg;
+    return reg;
+  }
+};
+
+inline bool create_pool_aux_stream(const GpuExpertPool* pool, int dev, bool is_promo,
+                                   cudaStream_t* out_stream) {
+  if (!out_stream) return false;
+  *out_stream = nullptr;
+  // Keep default behavior 100% unchanged when VX_GREEN_CTX is unset or 0; opt in on VX_GREEN_CTX=1|auto.
+  const auto gmode = vx::gpu::env_green_ctx_mode(vx::gpu::GreenCtxMode::Off);
+  if (gmode != vx::gpu::GreenCtxMode::Off) {
+    auto& reg = PoolGreenCtxRegistry::instance();
+    std::lock_guard<std::mutex> lk(reg.mu);
+    auto& st = reg.by_pool[pool];
+    if (!st.part) {
+      st.part = std::make_unique<vx::gpu::GreenCtxPartition>();
+      (void)st.part->init(dev, gmode);
+    }
+    if (st.part->active()) {
+      bool is_green = false;
+      if (st.part->create_aux_stream(out_stream, &is_green) && *out_stream != nullptr) {
+        if (is_promo) st.promo_green = is_green;
+        else st.h2d_green = is_green;
+        return true;
+      }
+    }
+  }
+  return cudaStreamCreateWithFlags(out_stream, cudaStreamNonBlocking) == cudaSuccess;
+}
+
+inline void destroy_pool_aux_stream(const GpuExpertPool* pool, bool is_promo, cudaStream_t& stream) {
+  if (!stream) return;
+  cudaStream_t s = stream;
+  stream = nullptr;
+  {
+    auto& reg = PoolGreenCtxRegistry::instance();
+    std::lock_guard<std::mutex> lk(reg.mu);
+    auto it = reg.by_pool.find(pool);
+    if (it != reg.by_pool.end() && it->second.part) {
+      bool& flag = is_promo ? it->second.promo_green : it->second.h2d_green;
+      if (flag) {
+        flag = false;
+        it->second.part->destroy_aux_stream(s, true);
+        return;
+      }
+    }
+  }
+  (void)cudaStreamDestroy(s);
+}
+
+inline void release_pool_green_ctx(const GpuExpertPool* pool) {
+  std::unique_ptr<vx::gpu::GreenCtxPartition> owned;
+  {
+    auto& reg = PoolGreenCtxRegistry::instance();
+    std::lock_guard<std::mutex> lk(reg.mu);
+    auto it = reg.by_pool.find(pool);
+    if (it != reg.by_pool.end()) {
+      owned = std::move(it->second.part);
+      reg.by_pool.erase(it);
+    }
+  }
+  if (owned) owned->destroy();
+}
 
 // Scoped Linux affinity guard so cudaMallocHost staging slabs physically fault on the GPU's PCIe NUMA node.
 struct ScopedGpuNumaPin {
@@ -894,8 +974,7 @@ void GpuExpertPool::shutdown() {
   }
   if (promo_stream_) {
     cudaStreamSynchronize(promo_stream_);
-    cudaStreamDestroy(promo_stream_);
-    promo_stream_ = nullptr;
+    destroy_pool_aux_stream(this, /*is_promo=*/true, promo_stream_);
   }
   if (promo_done_ev_) { cudaEventDestroy(promo_done_ev_); promo_done_ev_ = nullptr; }
   if (promo_compute_ev_) { cudaEventDestroy(promo_compute_ev_); promo_compute_ev_ = nullptr; }
@@ -951,7 +1030,8 @@ void GpuExpertPool::shutdown() {
   if (y_cold_pin_) { cudaFreeHost(y_cold_pin_); y_cold_pin_ = nullptr; }
   if (y_cold_dev_) { cudaFree(y_cold_dev_); y_cold_dev_ = nullptr; }
   max_cpu_m_ = 0;
-  if (h2d_stream_) { cudaStreamDestroy(h2d_stream_); h2d_stream_ = nullptr; }
+  if (h2d_stream_) { destroy_pool_aux_stream(this, /*is_promo=*/false, h2d_stream_); }
+  release_pool_green_ctx(this);
   if (vram_arena_) { cudaFree(vram_arena_); vram_arena_ = nullptr; }
   if (scratch_inter_dev_) { cudaFree(scratch_inter_dev_); scratch_inter_dev_ = nullptr; }
   if (tok_ids_dev_) { cudaFree(tok_ids_dev_); tok_ids_dev_ = nullptr; }
@@ -1587,7 +1667,7 @@ bool GpuExpertPool::init(int device_id, int l_begin, int l_end, const VxdsShard&
     }
     if (cudaEventCreateWithFlags(&x_d2h_done_, cudaEventDisableTiming) != cudaSuccess ||
         cudaEventCreateWithFlags(&y_h2d_done_, cudaEventDisableTiming) != cudaSuccess ||
-        cudaStreamCreateWithFlags(&h2d_stream_, cudaStreamNonBlocking) != cudaSuccess) {
+        !create_pool_aux_stream(this, dev_, /*is_promo=*/false, &h2d_stream_)) {
       if (err) *err = "cudaStreamCreateWithFlags/cudaEventCreateWithFlags failed on GPU " + std::to_string(dev_);
       shutdown();
       return false;
@@ -2485,7 +2565,7 @@ bool GpuExpertPool::init(int device_id, int l_begin, int l_end, const VxdsShard&
         (promo_stage_host_ != nullptr) &&
         (std::memset(promo_stage_host_, 0, promo_stage_bytes), true) &&
         (!need_vtq_raw_stage || cudaMalloc(&promo_stage_dev_raw_, promo_stage_bytes) == cudaSuccess) &&
-        (cudaStreamCreateWithFlags(&promo_stream_, cudaStreamNonBlocking) == cudaSuccess) &&
+        create_pool_aux_stream(this, dev_, /*is_promo=*/true, &promo_stream_) &&
         (cudaEventCreateWithFlags(&promo_done_ev_, cudaEventDisableTiming) == cudaSuccess) &&
         (cudaEventCreateWithFlags(&promo_compute_ev_, cudaEventDisableTiming) == cudaSuccess);
     if (promo_alloc_ok) {
@@ -2537,7 +2617,7 @@ bool GpuExpertPool::init(int device_id, int l_begin, int l_end, const VxdsShard&
     } else {
       if (promo_done_ev_) { cudaEventDestroy(promo_done_ev_); promo_done_ev_ = nullptr; }
       if (promo_compute_ev_) { cudaEventDestroy(promo_compute_ev_); promo_compute_ev_ = nullptr; }
-      if (promo_stream_) { cudaStreamDestroy(promo_stream_); promo_stream_ = nullptr; }
+      if (promo_stream_) { destroy_pool_aux_stream(this, /*is_promo=*/true, promo_stream_); }
       if (promo_stage_host_) { cudaFreeHost(promo_stage_host_); promo_stage_host_ = nullptr; }
       if (promo_stage_dev_raw_) { cudaFree(promo_stage_dev_raw_); promo_stage_dev_raw_ = nullptr; }
       dyn_arena_off_ = 0;

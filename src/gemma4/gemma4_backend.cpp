@@ -65,6 +65,32 @@ bool flag_on(const Opt& o, const std::string& k) {
   return it != o.end() && it->second != "0";
 }
 
+bool is_auto_kw(std::string_view raw) {
+  std::string s(cli::trim_ascii(raw));
+  for (char& ch : s) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+  return s == "auto";
+}
+
+int choose_gemma4_auto_ctx(uint64_t avail_vram_b, uint64_t phys_vram_b, size_t n_devs, int slots, int ctx_train) {
+  const uint64_t eff = (avail_vram_b > 0) ? avail_vram_b : phys_vram_b;
+  int cap = 8192;
+  if (eff == 0) {
+    cap = 8192;
+  } else if (eff < 7'000'000'000ULL) {
+    cap = 4096;
+  } else if (eff < 11'000'000'000ULL) {
+    cap = 8192;
+  } else if (eff < 19'000'000'000ULL) {
+    cap = (slots <= 1) ? 16384 : 8192;
+  } else if (eff < 36'000'000'000ULL) {
+    cap = (slots <= 2 || n_devs >= 2) ? 16384 : 8192;
+  } else {
+    cap = (slots <= 4 || n_devs >= 2) ? 32768 : 16384;
+  }
+  if (ctx_train > 0) cap = std::min(cap, ctx_train);
+  return std::max(512, cap);
+}
+
 std::vector<std::string> split_str(const std::string& s, char c) {
   std::vector<std::string> out;
   size_t p = 0;
@@ -420,7 +446,15 @@ class Gemma4GpuBackend final : public serve::Backend {
       : mf_(mf), mb_(mb) {
     std::string mode_label = "default";
     const bool pin_slots = has_opt(o, "slots") || has_opt(o, "max-requests") || has_opt(o, "requests");
-    const bool pin_ctx = has_opt(o, "ctx") || has_opt(o, "max-context");
+    const bool has_num_ctx =
+        (has_opt(o, "ctx") && !is_auto_kw(get_opt(o, "ctx"))) ||
+        (has_opt(o, "max-context") && !is_auto_kw(get_opt(o, "max-context")));
+    const bool ctx_is_auto =
+        !has_num_ctx &&
+        (flag_on(o, "ctx-auto") ||
+         (has_opt(o, "ctx") && is_auto_kw(get_opt(o, "ctx"))) ||
+         (has_opt(o, "max-context") && is_auto_kw(get_opt(o, "max-context"))));
+    const bool pin_ctx = has_num_ctx;
 
     // Consumer 8-12 GB OOB defaults when slots/ctx are unpinned (16 GB+ stays 4x8192).
     int default_slots = 4;
@@ -428,8 +462,10 @@ class Gemma4GpuBackend final : public serve::Backend {
     uint64_t min_phys_vram = 0;
     uint64_t min_avail_vram = 0;
     int cc_maj = 8, cc_min = 0;
+    size_t n_devs_probed = 1;
     {
       const std::vector<int> devs = parse_device_list(o, true);
+      n_devs_probed = std::max<size_t>(1, devs.size());
       probe::Result pr;
       probe::Options po;
       po.measure_memory = false;
@@ -448,11 +484,28 @@ class Gemma4GpuBackend final : public serve::Backend {
       }
       if (min_phys_vram > 0 && plan::is_small_vram_card(min_phys_vram)) {
         if (!pin_slots) default_slots = plan::recommended_serve_slots(min_phys_vram);
-        if (!pin_ctx) default_ctx = plan::recommended_serve_context(min_phys_vram);
+        if (!pin_ctx && !ctx_is_auto) default_ctx = plan::recommended_serve_context(min_phys_vram);
       }
     }
 
-    cfg_ = parse_gemma4_config(o, default_slots, default_ctx, 15, &mode_label, true);
+    Opt eff_o = o;
+    if (ctx_is_auto) {
+      int eff_slots = default_slots;
+      if (has_opt(o, "max-requests")) eff_slots = cli::parse_strict_int(get_opt(o, "max-requests"), "--max-requests");
+      else if (has_opt(o, "slots")) eff_slots = cli::parse_strict_int(get_opt(o, "slots"), "--slots");
+      else if (has_opt(o, "requests")) eff_slots = cli::parse_strict_int(get_opt(o, "requests"), "--requests");
+      default_ctx = choose_gemma4_auto_ctx(min_avail_vram, min_phys_vram, n_devs_probed, eff_slots, mb.hp.ctx_train);
+      eff_o.erase("ctx-auto");
+      if (has_opt(eff_o, "ctx") && is_auto_kw(get_opt(eff_o, "ctx"))) eff_o.erase("ctx");
+      if (has_opt(eff_o, "max-context") && is_auto_kw(get_opt(eff_o, "max-context"))) eff_o.erase("max-context");
+      notes += std::format("gemma4: --ctx auto selected max_context={} (usable_vram={:.2f} GB/GPU, slots={}, devs={})\n",
+                           default_ctx, static_cast<double>(min_avail_vram) / 1e9, eff_slots, n_devs_probed);
+      std::fprintf(stderr,
+                   "[vx serve gemma4] --ctx auto selected max_context=%d (usable_vram=%.2f GB/GPU, slots=%d, devs=%zu)\n",
+                   default_ctx, static_cast<double>(min_avail_vram) / 1e9, eff_slots, n_devs_probed);
+    }
+
+    cfg_ = parse_gemma4_config(eff_o, default_slots, default_ctx, 15, &mode_label, true);
 
     // Honor dynamic VRAM budget planner KV compression (Int8 / Q4) when --kv / VX_KV_DTYPE is unpinned.
     if (!cfg_.exact_mode && !cfg_.reproducible && min_avail_vram > 0) {
@@ -584,6 +637,7 @@ class Gemma4GpuBackend final : public serve::Backend {
     info_.expert_residency = ei.expert_residency;
     info_.logprobs = true;
     info_.supports_ko_en_penalty = false;
+    info_.supports_lang_guard = false;
     switch (ei.kv_mode) {
       case KvMode::F16: info_.lossy.push_back("kv_fp16"); break;
       case KvMode::K32V16: info_.lossy.push_back("kv_k32"); break;
@@ -1702,8 +1756,41 @@ Gemma4Config parse_gemma4_config(const std::map<std::string, std::string>& o,
   if (c.max_requests < 1 || c.max_requests > 4096) {
     fail("gemma4: --max-requests {}: expected in [1, 4096]", c.max_requests);
   }
-  c.max_context = has_opt(norm, "max-context") ? cli::parse_strict_int(get_opt(norm, "max-context"), "--max-context")
-                  : (has_opt(norm, "ctx") ? cli::parse_strict_int(get_opt(norm, "ctx"), "--ctx") : default_ctx);
+  const bool has_num_mctx = has_opt(norm, "max-context") && !is_auto_kw(get_opt(norm, "max-context"));
+  const bool has_num_ctx = has_opt(norm, "ctx") && !is_auto_kw(get_opt(norm, "ctx"));
+  const bool ctx_auto_req =
+      !has_num_mctx && !has_num_ctx &&
+      (flag_on(norm, "ctx-auto") ||
+       (has_opt(norm, "max-context") && is_auto_kw(get_opt(norm, "max-context"))) ||
+       (has_opt(norm, "ctx") && is_auto_kw(get_opt(norm, "ctx"))));
+  if (has_num_mctx) {
+    c.max_context = cli::parse_strict_int(get_opt(norm, "max-context"), "--max-context");
+  } else if (has_num_ctx) {
+    c.max_context = cli::parse_strict_int(get_opt(norm, "ctx"), "--ctx");
+  } else if (ctx_auto_req && probe_devices) {
+    uint64_t min_avail = 0, min_phys = 0;
+    probe::Result pr;
+    probe::Options po;
+    po.measure_memory = false;
+    po.measure_links = false;
+    probe::probe_gpus(pr, po);
+    for (int dev : c.devices) {
+      for (const auto& g : pr.gpus) {
+        if (g.index == dev && g.error.empty()) {
+          const uint64_t b = plan::effective_card_vram_budget(g.vram_total, g.vram_free, g.driver_model, dev);
+          if (b > 0) min_avail = (min_avail == 0) ? b : std::min(min_avail, b);
+          if (g.vram_total > 0) min_phys = (min_phys == 0) ? g.vram_total : std::min(min_phys, g.vram_total);
+          break;
+        }
+      }
+    }
+    c.max_context = choose_gemma4_auto_ctx(min_avail, min_phys, std::max<size_t>(1, c.devices.size()), c.max_requests, 0);
+    std::fprintf(stderr,
+                 "[gemma4] --ctx auto selected max_context=%d (usable_vram=%.2f GB/GPU, slots=%d, devs=%zu)\n",
+                 c.max_context, static_cast<double>(min_avail) / 1e9, c.max_requests, c.devices.size());
+  } else {
+    c.max_context = default_ctx;
+  }
   if (c.max_context < 2) fail("gemma4: --max-context {}: expected >= 2", c.max_context);
   if (has_opt(norm, "max-rows")) {
     c.max_rows = cli::parse_strict_int(get_opt(norm, "max-rows"), "--max-rows");
