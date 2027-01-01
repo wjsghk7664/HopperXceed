@@ -1,21 +1,21 @@
 # HopperXceed
 
 <!-- XCEED-HUB-BANNER-V1 -->
-> 🚀 **통합 본진 `CUDAXceed v1.2.3` 출시:** 이 세대 특화 포크는 6개 네이티브 아키텍처(`sm_70..sm_121a` + `sm_61`) 통합 엔진 **[CUDAXceed](https://github.com/wjsghk7664/CUDAXceed)**에서 빌드됩니다. **[본진 Star & Watch](https://github.com/wjsghk7664/CUDAXceed)** · [인터랙티브 셋업 허브](https://wjsghk7664.github.io/CUDAXceed/) · [XceedSimulator](https://karwin7664-xceed-simulator.static.hf.space) · [Discussions](https://github.com/wjsghk7664/CUDAXceed/discussions) · [후원하기](https://github.com/sponsors/wjsghk7664)
+> 🚀 **통합 본진 `CUDAXceed v1.2.4` 출시:** 이 세대 특화 포크는 6개 네이티브 아키텍처(`sm_70..sm_121a` + `sm_61`) 통합 엔진 **[CUDAXceed](https://github.com/wjsghk7664/CUDAXceed)**에서 빌드됩니다. **[본진 Star & Watch](https://github.com/wjsghk7664/CUDAXceed)** · [인터랙티브 셋업 허브](https://wjsghk7664.github.io/CUDAXceed/) · [XceedSimulator](https://karwin7664-xceed-simulator.static.hf.space) · [Discussions](https://github.com/wjsghk7664/CUDAXceed/discussions) · [후원하기](https://github.com/sponsors/wjsghk7664)
 
 <p align="center">
   <a href="README.md">English</a> &nbsp;|&nbsp; <strong>한국어</strong> &nbsp;|&nbsp; <a href="README.zh-CN.md">简体中文</a> &nbsp;|&nbsp; <a href="README.ja.md">日本語</a>
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-v1.1.1-10B981.svg" alt="Version: v1.1.1" />
+  <img src="https://img.shields.io/badge/Version-v1.2.4-10B981.svg" alt="Version: v1.2.4" />
   <img src="https://img.shields.io/badge/Arch-Hopper%20(sm__90a)-76B900.svg" alt="Hopper sm_90a" />
   <img src="https://img.shields.io/badge/Scope-MoE%20%2B%20Dense-0D9488.svg" alt="Scope" />
-  <img src="https://img.shields.io/badge/Upstream-CUDAXceed%20v1.1.1-2563EB.svg" alt="Upstream CUDAXceed v1.1.1" />
+  <img src="https://img.shields.io/badge/Upstream-CUDAXceed%20v1.2.4-2563EB.svg" alt="Upstream CUDAXceed v1.2.4" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-F59E0B.svg" alt="License: MIT" /></a>
 </p>
 
-업스트림 **[CUDAXceed v1.1.1](https://github.com/wjsghk7664/CUDAXceed)**에서 결정론적으로 내보낸 Hopper 전용 파생 저장소입니다 (`CX_ARCH_PACKS=hopper;ampere;portable`, `CX_MODEL_SCOPE=all`).
+업스트림 **[CUDAXceed v1.2.4](https://github.com/wjsghk7664/CUDAXceed)**에서 결정론적으로 내보낸 Hopper 전용 파생 저장소입니다 (`CX_ARCH_PACKS=hopper;ampere;portable`, `CX_MODEL_SCOPE=all`).
 
 ---
 
@@ -33,7 +33,7 @@
 
 | 항목 | 값 |
 | :--- | :--- |
-| **릴리즈 버전** | **`v1.1.1`** (`CUDAXceed v1.1.1` main 동기화: Cycle 11b, `2× H200` Cycle 2, `ds41` `M=B` 배칭, `XQ v4.0`/`XQ-KV v2`, PR `#21`/`#24`/`#25`/`#26` 포함) |
+| **릴리즈 버전** | **`v1.2.4`** (`CUDAXceed v1.2.4` main 동기화: Cycle 11b, `2× H200` Cycle 2, `ds41` `M=B` 배칭, `XQ v4.0`/`XQ-KV v2`, PR `#21`/`#24`/`#25`/`#26` 포함) |
 | **대상 아키텍처** | **Hopper (`sm_90a`)** — H100 SXM5 80GB, H100 PCIe 80GB, H100 NVL 94GB, H200 SXM 141GB, GH200 Grace Hopper |
 | **모델 범위** | **전체 MoE/Hybrid + 범용 Dense/VLM** (`Hy4.1-flash`, `Qwen4`, `Mistral 5`, `Gemma 4`, `DeepSeek-V4.1`, `NemoChonk`, `Muse-Glimmer`, `Llama 3.3`, `Qwen 3`) |
 | **CMake 축** | `CX_ARCH_PACKS=hopper;ampere;portable` · `CX_MODEL_SCOPE=all` · `CX_CUDA_ARCH=90a-real` |
